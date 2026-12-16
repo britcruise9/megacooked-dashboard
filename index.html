@@ -24,6 +24,8 @@ h1{font:400 30px/1.1 Georgia,"Times New Roman",serif;margin:0}
 .tabs button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;min-height:44px;color:var(--muted);cursor:pointer}
 .tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-bottom:12px}
+#overview .figs{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:760px){#overview .figs{grid-template-columns:repeat(2,minmax(0,1fr))}#overview .figs > :last-child{grid-column:1 / -1}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
 .lab{font-size:13px;color:var(--muted)}
 .big{font:400 30px/1.15 Georgia,serif;font-variant-numeric:tabular-nums;margin:6px 0 2px}
@@ -128,6 +130,12 @@ a{color:var(--c0)}
     <div class="card"><div class="lab">Cash spent</div><div class="big" id="cash-spent">—</div><div class="sub" id="cash-spent-sub">Transactions</div></div>
     <div class="card"><div class="lab">Average wallet</div><div class="big" id="cash-wallet">—</div><div class="sub">Mean balance at this pull</div></div>
   </div>
+  <div class="card">
+    <h2>Total sources and sinks</h2>
+    <div class="legend"><span><i class="sw" style="background:var(--c0)"></i>Sources</span><span><i class="sw" style="background:var(--bad)"></i>Sinks</span><span><i class="sw" style="background:var(--c2)"></i>Net</span></div>
+    <p class="sub">Hours with Cash activity from the 7:24 AM PT pull. Bars are the hour’s total sources and total sinks, not split by category. The line is sources minus sinks for that hour.</p>
+    <div class="chart" id="ch-flow"></div>
+  </div>
   <div class="grid2">
     <div class="card"><h2>Where Cash came from</h2><div id="cash-sources"></div></div>
     <div class="card"><h2>Where Cash was spent</h2><div id="cash-sinks"></div></div>
@@ -204,11 +212,12 @@ let D = {};
 async function load() {
   const t = Date.now();
   const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
-  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events'].map(get));
+  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly'].map(get));
   daily.sort((a, b) => a.date < b.date ? -1 : 1);
   youtube.sort((a, b) => a.utc < b.utc ? -1 : 1);
   onboarding.sort((a, b) => (+a.step) - (+b.step));
-  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents };
+  cashHourly.sort((a, b) => (+a.ord) - (+b.ord));
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   render();
@@ -386,7 +395,44 @@ function renderOnboarding() {
   const first = num(rows[0].players) || 0;
   hbars(el, rows, first, false);
 }
+function cashTick(v) {
+  const sign = v < 0 ? '−' : '';
+  const a = Math.abs(v);
+  if (a >= 1e6) { const m = a / 1e6; return sign + (m >= 100 ? d3.format('.0f')(m) : d3.format('.1f')(m)) + 'M'; }
+  if (a >= 1e3) return sign + d3.format('.0f')(a / 1e3) + 'k';
+  return sign + d3.format(',')(Math.round(a));
+}
+function flowChart(id, rows) {
+  const el = document.getElementById(id); el.replaceChildren();
+  const pts = rows.map(r => { const source = num(r.source) || 0, sink = num(r.sink) || 0; return { label: r.label, source, sink, net: source + sink }; });
+  el.hidden = !pts.length; if (!pts.length) return;
+  const W = Math.max(280, el.clientWidth || 720), H = 280, m = { t: 12, r: 12, b: 58, l: 10 };
+  const lo = Math.min(0, d3.min(pts, p => Math.min(p.sink, p.net)));
+  const hi = Math.max(0, d3.max(pts, p => Math.max(p.source, p.net)));
+  const y = d3.scaleLinear().domain([lo, hi]).nice().range([H - m.b, m.t]);
+  const ticks = y.ticks(5);
+  m.l = 14 + d3.max(ticks, t => cashTick(t).length) * 6.4;
+  const x = d3.scaleBand().domain(pts.map(p => p.label)).range([m.l, W - m.r]).padding(0.28);
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Total sources and sinks');
+  svg.append('g').selectAll('line').data(ticks).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', d => y(d)).attr('y2', d => y(d)).style('stroke', 'var(--grid)');
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--muted)');
+  svg.append('g').selectAll('text').data(ticks).join('text').attr('x', m.l - 6).attr('y', d => y(d) + 4).attr('text-anchor', 'end').text(d => cashTick(d));
+  const bw = x.bandwidth();
+  svg.append('g').selectAll('rect').data(pts).join('rect').attr('x', p => x(p.label)).attr('width', bw).attr('y', p => y(Math.max(p.source, 0))).attr('height', p => Math.abs(y(p.source) - y(0))).style('fill', 'var(--c0)');
+  svg.append('g').selectAll('rect').data(pts).join('rect').attr('x', p => x(p.label)).attr('width', bw).attr('y', p => y(Math.max(p.sink, 0))).attr('height', p => Math.abs(y(p.sink) - y(0))).style('fill', 'var(--bad)');
+  svg.append('path').datum(pts).attr('fill', 'none').attr('stroke-width', 2).style('stroke', 'var(--c2)').attr('d', d3.line().x(p => x(p.label) + bw / 2).y(p => y(p.net)));
+  svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', p => x(p.label) + bw / 2).attr('cy', p => y(p.net)).attr('r', 3.5).style('fill', 'var(--c2)');
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSizeOuter(0)).call(g => g.selectAll('.domain,line').style('stroke', 'var(--line)')).selectAll('text').attr('transform', 'rotate(-28)').style('text-anchor', 'end').attr('dx', '-0.2em').attr('dy', '0.15em');
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.appendChild(tip);
+  svg.append('g').selectAll('rect').data(pts).join('rect').attr('x', p => x(p.label)).attr('y', m.t).attr('width', bw).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('pointermove', (ev, p) => { tip.replaceChildren();
+      const h = document.createElement('div'); h.style.fontWeight = '600'; h.textContent = p.label; tip.appendChild(h);
+      [['Sources', p.source], ['Sinks', p.sink], ['Net', p.net]].forEach(([name, v]) => { const d = document.createElement('div'); d.textContent = name + ': ' + (v < 0 ? '−' : '') + fmt.n(Math.abs(v)); tip.appendChild(d); });
+      tip.hidden = false; const tw = tip.offsetWidth, px = x(p.label) + bw / 2; tip.style.left = (px + 12 + tw > W ? Math.max(0, px - tw - 12) : px + 12) + 'px'; tip.style.top = m.t + 'px'; })
+    .on('pointerleave', () => { tip.hidden = true; });
+}
 function renderEconomy() {
+  flowChart('ch-flow', D.cashHourly || []);
   const summary = D.cashSummary || [];
   const by = metric => summary.find(r => r.metric === metric);
   const earned = by('earned'), spent = by('spent'), wallet = by('avg_wallet');
