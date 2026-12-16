@@ -1,7 +1,13 @@
 name: Collect public game stats
+# Minute 0 is when GitHub drops queued schedules under load, and the previous
+# "*/10 * * * *" cron includes it. From the moment this workflow landed on main
+# (2026-12-16 04:57Z) until this edit, GitHub emitted no schedule events at all,
+# including the off-hour minutes, while workflow_dispatch ran once and succeeded.
+# The workflow stayed enabled. Changing the cron is GitHub's documented way for
+# a write-capable commit to register the schedule again.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,25 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch Roblox public stats
-        run: |
-          U=10787409390
-          g=$(curl -sf "https://games.roblox.com/v1/games?universeIds=$U")
-          v=$(curl -sf "https://games.roblox.com/v1/games/votes?universeIds=$U")
-          f=$(curl -sf "https://games.roblox.com/v1/games/$U/favorites/count")
-          playing=$(echo "$g" | jq '.data[0].playing // 0')
-          visits=$(echo "$g" | jq '.data[0].visits // 0')
-          favs=$(echo "$f" | jq '.favoritesCount // 0')
-          up=$(echo "$v" | jq '.data[0].upVotes // 0')
-          down=$(echo "$v" | jq '.data[0].downVotes // 0')
-          like=""
-          if [ $((up+down)) -gt 0 ]; then like=$(( 100*up/(up+down) )); fi
-          echo "$(date -u +%Y-%m-%dT%H:%M:%SZ),$playing,$visits,$favs,$up,$down,$like" >> data/players.csv
-          { head -1 data/players.csv; tail -n +2 data/players.csv | tail -n 4320; } > p.tmp && mv p.tmp data/players.csv
+      - name: Fetch public Roblox and YouTube stats
+        run: python3 .github/scripts/collect_stats.py
       - name: Commit
         run: |
           git config user.name "stats-bot"
           git config user.email "stats-bot@users.noreply.github.com"
-          git add data/players.csv
+          git add data/players.csv data/youtube.csv
           git commit -m "stats" || exit 0
           git pull --rebase -q && git push -q

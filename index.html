@@ -51,6 +51,7 @@ th:first-child,td:first-child{text-align:left}
 details{margin-top:16px}summary{cursor:pointer;color:var(--muted);min-height:32px}
 details p,details li{max-width:72ch}
 .foot{margin-top:24px;font-size:13px;color:var(--muted)}
+a{color:var(--c0)}
 </style>
 </head>
 <body>
@@ -66,18 +67,23 @@ details p,details li{max-width:72ch}
   <button role="tab" data-tab="money" aria-selected="false">Money</button>
   <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
   <button role="tab" data-tab="journey" aria-selected="false">Player journey</button>
+  <button role="tab" data-tab="youtube" aria-selected="false">YouTube</button>
 </nav>
 
 <section id="overview" class="pane">
   <div class="figs">
     <div class="card"><div class="lab">Playing now</div><div class="big" data-k="playing" data-f="n">—</div><div class="sub">Checked every ~10 min</div></div>
     <div class="card"><div class="lab">Daily players</div><div class="big" data-k="dau" data-f="n">—</div><div class="sub">Latest full day</div></div>
-    <div class="card"><div class="lab">Total visits</div><div class="big" data-k="visits" data-f="n">—</div><div class="sub">All time</div></div>
-    <div class="card"><div class="lab">Net position</div><div class="big" data-k="net" data-f="usd" data-signed="1">—</div><div class="sub">Earnings minus ad spend</div></div>
+    <div class="card"><div class="lab">Visits ever</div><div class="big" data-k="visits" data-f="n">—</div><div class="sub">All time</div></div>
+    <div class="card"><div class="lab">Players ever</div><div class="big" id="k-players-ever">—</div><div class="sub" id="sub-players-ever">No daily data yet</div></div>
+    <div class="card"><div class="lab">Most online at once</div><div class="big" data-k="maxOnline" data-f="n">—</div><div class="sub">Highest collected snapshot</div></div>
+    <div class="card"><div class="lab">Likes and favorites</div><div class="big" id="k-likes-favs">—</div><div class="sub">Likes · favorites</div></div>
+    <div class="card"><div class="lab">Net position</div><div class="big" data-k="net" data-f="usd" data-signed="1">—</div><div class="sub" id="sub-net">Earnings minus ad spend</div></div>
   </div>
   <div class="grid2">
     <div class="card"><h2>Players online</h2><p class="empty" data-empty="players" hidden>No snapshots yet.</p><div class="chart" id="ch-ccu"></div></div>
     <div class="card"><h2>Ad spend vs earnings, running total</h2><div class="legend"><span><i class="sw" style="background:var(--c0)"></i>Ad spend</span><span><i class="sw" style="background:var(--c1)"></i>Earnings</span></div><p class="empty" data-empty="money" hidden>Starts once ads run and Roblox reports earnings, about a day after launch.</p><div class="chart" id="ch-net"></div></div>
+    <div class="card"><h2>Visits ever, running total</h2><p class="empty" data-empty="players" hidden>No snapshots yet.</p><div class="chart" id="ch-visits"></div></div>
   </div>
 </section>
 
@@ -122,13 +128,20 @@ details p,details li{max-width:72ch}
 
 <section id="ads" class="pane" hidden>
   <div class="figs">
-    <div class="card"><div class="lab">Ad spend</div><div class="big" data-k="spend" data-f="usd">—</div><div class="sub">All campaigns, to date</div></div>
-    <div class="card"><div class="lab">Plays from ads</div><div class="big" data-k="plays" data-f="n">—</div><div class="sub">Players who joined from an ad</div></div>
-    <div class="card"><div class="lab">Cost per play</div><div class="big" data-k="cpp" data-f="usd3">—</div><div class="sub">Lower is better</div></div>
-    <div class="card"><div class="lab">Click-through rate</div><div class="big" data-k="ctr" data-f="pct">—</div><div class="sub">Clicks ÷ times shown</div></div>
+    <div class="card"><div class="lab">Ad spend</div><div class="big" data-k="spend" data-f="usd">—</div><div class="sub" id="sub-ad-spend">All campaigns, to date</div></div>
+    <div class="card"><div class="lab">Plays from ads</div><div class="big" data-k="plays" data-f="n">—</div><div class="sub" id="sub-ad-plays">Players who joined from an ad</div></div>
+    <div class="card"><div class="lab">Cost per play</div><div class="big" data-k="cpp" data-f="usd3">—</div><div class="sub" id="sub-ad-cpp">Lower is better</div></div>
+    <div class="card"><div class="lab">Click-through rate</div><div class="big" data-k="ctr" data-f="pct">—</div><div class="sub" id="sub-ad-ctr">Clicks ÷ times shown</div></div>
+    <div class="card"><div class="lab">Campaign status</div><div class="big" id="ad-status">—</div><div class="sub" id="ad-status-sub">Ads Manager</div></div>
+  </div>
+  <div class="card" id="ad-campaign-card">
+    <h2>Kids & Select unlock: highly engaged players</h2>
+    <p class="sub" id="ad-campaign-sub"></p>
+    <p class="empty" id="ad-funnel-empty">No Ads Manager reading in the repo.</p>
+    <div id="ad-funnel"></div>
   </div>
   <div class="grid2">
-    <div class="card"><h2>Spend per day</h2><p class="empty" data-empty="adsDaily" hidden>No ad results yet. Roblox reviews new ads within about a day.</p><div class="chart" id="ch-spend"></div></div>
+    <div class="card"><h2>Spend per day</h2><p class="empty" data-empty="adsDaily" hidden>No daily ad rows yet.</p><div class="chart" id="ch-spend"></div></div>
     <div class="card"><h2>Cost per play by day</h2><p class="empty" data-empty="adsDaily" hidden>Shows once ads have plays.</p><div class="chart" id="ch-cpp"></div></div>
   </div>
   <div class="card"><h2>Which ad images work</h2><p class="empty" data-empty="creatives" hidden>One row per ad image once results come in.</p>
@@ -141,7 +154,15 @@ details p,details li{max-width:72ch}
     <div id="funnel"></div></div>
 </section>
 
-<p class="foot">Players online is collected automatically every ~10 minutes. Analytics and ad results are updated daily. Mega Cooked · internal dashboard.</p>
+<section id="youtube" class="pane" hidden>
+  <div class="figs">
+    <div class="card"><div class="lab">Subscribers</div><div class="big" id="yt-subs">—</div><div class="sub" id="yt-subs-sub"><a href="https://www.youtube.com/@MegaCookedGames">@MegaCookedGames</a></div></div>
+  </div>
+  <div class="grid2" id="yt-cards"></div>
+  <div class="card"><h2>Views</h2><div class="legend" id="yt-legend"></div><p class="empty" id="yt-empty">No YouTube snapshots yet.</p><div class="chart" id="ch-yt"></div></div>
+</section>
+
+<p class="foot">Players online and YouTube counts are collected automatically about every 10 minutes. Analytics and ad results are updated daily. Mega Cooked · internal dashboard.</p>
 </main>
 <script>
 const RATE = 0.0038;
@@ -165,14 +186,18 @@ let D = {};
 async function load() {
   const t = Date.now();
   const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
-  const [players, daily, ads, funnel] = await Promise.all(['players', 'daily', 'ads', 'funnel'].map(get));
+  const [players, daily, ads, funnel, youtube, adsManager] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager'].map(get));
   daily.sort((a, b) => a.date < b.date ? -1 : 1);
-  D = { players, daily, ads, funnel };
+  youtube.sort((a, b) => a.utc < b.utc ? -1 : 1);
+  D = { players, daily, ads, funnel, youtube, adsManager };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   render();
   const last = players.length ? new Date(players[players.length - 1].utc) : null;
-  document.getElementById('stamp').textContent = last ? 'Players data from ' + ftime(last) : 'No data yet';
+  const ylast = youtube.length ? new Date(youtube[youtube.length - 1].utc) : null;
+  let stamp = last ? 'Players data from ' + ftime(last) : 'No player data yet';
+  if (ylast) stamp += ' · YouTube from ' + ftime(ylast);
+  document.getElementById('stamp').textContent = stamp;
 }
 
 function kpi(players, daily, ads) {
@@ -182,7 +207,10 @@ function kpi(players, daily, ads) {
   const spend = sum(ads, 'spend_usd'), earned = sum(daily, 'robux_earned') * RATE;
   const plays = sum(ads, 'plays'), imps = sum(ads, 'impressions'), clicks = sum(ads, 'clicks');
   const dau7 = sum(w, 'dau'), new7 = sum(w, 'new_users'), rev7 = sum(w, 'robux_earned') * RATE, pay7 = sum(w, 'payers');
-  const ups = num(last.upVotes) || 0, downs = num(last.downVotes) || 0;
+  const ups = num(last.upVotes), downs = num(last.downVotes);
+  const upN = ups || 0, downN = downs || 0;
+  const playVals = players.map(r => num(r.playing)).filter(v => v != null);
+  const playersEver = daily.some(r => num(r.new_users) != null) ? sum(daily, 'new_users') : null;
   const avg = k => { const xs = w.map(r => num(r[k])).filter(x => x != null && x > 0); return xs.length ? d3.mean(xs) : null; };
   const d1a = avg('d1_retention'), d7a = avg('d7_retention');
   let lifeDays = null;
@@ -190,7 +218,8 @@ function kpi(players, daily, ads) {
   const arpdau7 = dau7 ? rev7 / dau7 : null;
   const ltv = (arpdau7 != null && lifeDays != null) ? arpdau7 * lifeDays : null;
   const cpp = plays ? spend / plays : null;
-  return { playing: num(last.playing), visits: num(last.visits), likeRate: ups + downs ? ups / (ups + downs) : null,
+  return { playing: num(last.playing), visits: num(last.visits), likeRate: (ups != null || downs != null) && upN + downN ? upN / (upN + downN) : null,
+    maxOnline: playVals.length ? d3.max(playVals) : null, playersEver, upVotes: ups, favorites: num(last.favorites),
     dau: num(ld.dau), newUsers: num(ld.new_users), d1: num(ld.d1_retention), d7: num(ld.d7_retention), playtime: num(ld.avg_playtime_min),
     spend, earned, net: earned - spend, plays, cpp, ctr: imps ? clicks / imps : null,
     arpdau7, perNew7: new7 ? rev7 / new7 : null, payerRate7: dau7 ? pay7 / dau7 : null,
@@ -224,8 +253,16 @@ function chart(id, rows, cfg) {
   const W = Math.max(260, el.clientWidth || 360), H = 220, m = { t: 10, r: 14, b: 26, l: 10 };
   const val = (r, k) => num(r[k]);
   const ymax = d3.max(pts, p => d3.max(cfg.series, s => val(p.r, s.key) || 0)) || 1;
-  const y = d3.scaleLinear().domain([0, ymax * 1.08]).nice().range([H - m.b, m.t]);
-  const ticks = y.ticks(4); m.l = 12 + d3.max(ticks, t => cfg.fmt(t).length) * 6.5;
+  let y, ticks;
+  if (ymax <= 8) {
+    const hi = Math.max(1, Math.ceil(ymax));
+    y = d3.scaleLinear().domain([0, hi]).range([H - m.b, m.t]);
+    ticks = d3.range(0, hi + 1, hi <= 6 ? 1 : 2);
+  } else {
+    y = d3.scaleLinear().domain([0, ymax * 1.08]).nice().range([H - m.b, m.t]);
+    ticks = y.ticks(4);
+  }
+  m.l = 12 + d3.max(ticks, t => cfg.fmt(t).length) * 6.5;
   const xd = d3.extent(pts, p => p.x); if (+xd[0] === +xd[1]) { xd[0] = new Date(+xd[0] - 432e5); xd[1] = new Date(+xd[1] + 432e5); }
   const bars = cfg.series.filter(s => s.type === 'bar');
   const bw = Math.max(2, Math.min(30, (W - m.l - m.r) / pts.length * 0.7));
@@ -268,6 +305,7 @@ function render() {
   ['players', 'daily', 'money', 'adsDaily', 'creatives', 'funnel'].forEach(id => document.querySelectorAll(`[data-empty="${id}"]`).forEach(e => e.hidden = (D[id] || []).length > 0));
   const dx = d => pday(d.date);
   chart('ch-ccu', D.players, { label: 'Players online', x: d => new Date(d.utc), series: [{ key: 'playing', label: 'Playing', type: 'line' }], fmt: fmt.n, xfmt: ftime });
+  chart('ch-visits', D.players, { label: 'Visits ever, running total', x: d => new Date(d.utc), series: [{ key: 'visits', label: 'Visits ever', type: 'line' }], fmt: fmt.n, xfmt: ftime });
   chart('ch-net', D.money, { label: 'Running totals', x: dx, series: [{ key: 'cumSpend', label: 'Ad spend', type: 'line' }, { key: 'cumEarned', label: 'Earnings', type: 'line' }], fmt: fmt.usd, tfmt: usdR, xfmt: fday });
   chart('ch-dau', D.daily, { label: 'Daily and new players', x: dx, series: [{ key: 'dau', label: 'Daily players', type: 'bar' }, { key: 'new_users', label: 'New players', type: 'bar' }], fmt: fmt.n, xfmt: fday });
   chart('ch-ret', D.daily, { label: 'Retention', x: dx, series: [{ key: 'd1_retention', label: 'D1', type: 'line' }, { key: 'd7_retention', label: 'D7', type: 'line' }], fmt: fmt.pct, xfmt: fday });
@@ -286,6 +324,131 @@ function render() {
     const t = document.createElement('div'); t.className = 'track'; const b = document.createElement('div'); b.className = 'bar'; b.style.width = share * 100 + '%'; t.appendChild(b);
     const c = document.createElement('div'); c.className = 'fnum'; c.textContent = fmt.n(r.players) + ' · ' + fmt.pct(share);
     row.append(a, t, c); fn.appendChild(row); });
+  renderOverviewExtras();
+  renderAdsSnapshot();
+  renderYoutube();
+}
+
+function paintUsd(el, value) {
+  el.textContent = fmt.usd(value);
+  const s = document.createElement('span'); s.className = 'rbx'; s.textContent = fmt.rbx(value); el.appendChild(s);
+}
+function renderOverviewExtras() {
+  const k = D.kpi;
+  document.getElementById('k-likes-favs').textContent = (k.upVotes == null && k.favorites == null) ? '—' : fmt.n(k.upVotes) + ' · ' + fmt.n(k.favorites);
+  document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver);
+  document.getElementById('sub-players-ever').textContent = k.playersEver == null ? 'No daily data yet' : 'Sum of new players by day';
+}
+function renderAdsSnapshot() {
+  const snap = (D.adsManager || []).filter(r => r.as_of_label).slice(-1)[0];
+  const useSnap = !!(snap && !(D.ads || []).length);
+  const set = (id, text) => { document.getElementById(id).textContent = text; };
+  set('sub-ad-spend', 'All campaigns, to date');
+  set('sub-ad-plays', 'Players who joined from an ad');
+  set('sub-ad-cpp', 'Lower is better');
+  set('sub-ad-ctr', 'Clicks ÷ times shown');
+  set('sub-net', 'Earnings minus ad spend');
+  const funnel = document.getElementById('ad-funnel');
+  funnel.replaceChildren();
+  if (!snap) {
+    set('ad-status', '—');
+    set('ad-status-sub', 'Ads Manager');
+    set('ad-campaign-sub', '');
+    document.getElementById('ad-funnel-empty').hidden = false;
+  } else {
+    set('ad-status', snap.status || '—');
+    set('ad-status-sub', 'Ads Manager, ' + snap.as_of_label);
+    document.querySelector('#ad-campaign-card h2').textContent = snap.campaign || 'Kids & Select unlock: highly engaged players';
+    set('ad-campaign-sub', 'Ads Manager, ' + snap.as_of_label + ' · spent ' + fmt.usd(num(snap.spend_usd)));
+    document.getElementById('ad-funnel-empty').hidden = true;
+    const steps = [['Impressions', num(snap.impressions)], ['Plays', num(snap.plays)]];
+    const first = steps[0][1] || 0;
+    steps.forEach(([name, value]) => {
+      const row = document.createElement('div'); row.className = 'frow';
+      const share = first ? (value || 0) / first : 0;
+      const a = document.createElement('div'); a.textContent = name;
+      const t = document.createElement('div'); t.className = 'track';
+      const b = document.createElement('div'); b.className = 'bar'; b.style.width = share * 100 + '%'; t.appendChild(b);
+      const c = document.createElement('div'); c.className = 'fnum'; c.textContent = fmt.n(value) + ' · ' + fmt.pct(share);
+      row.append(a, t, c); funnel.appendChild(row);
+    });
+    const note = document.createElement('p'); note.className = 'empty';
+    note.textContent = 'Clicks were not in this Ads Manager reading.';
+    funnel.appendChild(note);
+  }
+  if (!useSnap) return;
+  const spend = num(snap.spend_usd), plays = num(snap.plays);
+  paintUsd(document.querySelector('#ads [data-k="spend"]'), spend);
+  document.querySelector('#ads [data-k="plays"]').textContent = fmt.n(plays);
+  set('sub-ad-spend', 'Ads Manager, ' + snap.as_of_label);
+  set('sub-ad-plays', 'Ads Manager, ' + snap.as_of_label);
+  set('sub-ad-cpp', plays ? 'Ads Manager, ' + snap.as_of_label : 'No plays in that reading');
+  set('sub-ad-ctr', 'Clicks not in that reading');
+  document.getElementById('t-spend').textContent = fmt.usd(spend) + ' (Ads Manager, ' + snap.as_of_label + ')';
+  const net = D.kpi.earned - spend;
+  const netEl = document.querySelector('#overview [data-k="net"]');
+  paintUsd(netEl, net);
+  netEl.classList.toggle('good', net > 0.005);
+  netEl.classList.toggle('bad', net < -0.005);
+  set('sub-net', 'Earnings minus ad spend · Ads Manager ' + snap.as_of_label);
+}
+function renderYoutube() {
+  const rows = D.youtube || [];
+  const latest = new Map();
+  rows.forEach(r => latest.set(r.video_id, r));
+  const cards = document.getElementById('yt-cards');
+  cards.replaceChildren();
+  const ordered = [...latest.values()].sort((a, b) => (a.audience === 'kids' ? 0 : 1) - (b.audience === 'kids' ? 0 : 1));
+  ordered.forEach(r => {
+    const card = document.createElement('div'); card.className = 'card';
+    const lab = document.createElement('div'); lab.className = 'lab';
+    lab.textContent = r.audience === 'kids' ? 'Made for kids' : 'Not made for kids';
+    const h = document.createElement('h2'); h.textContent = r.title || r.video_id;
+    const big = document.createElement('div'); big.className = 'big'; big.textContent = fmt.n(num(r.views));
+    const sub = document.createElement('div'); sub.className = 'sub';
+    const likes = r.likes === '' || r.likes == null ? null : num(r.likes);
+    sub.textContent = 'Views · ' + (likes == null ? 'likes not shown' : fmt.n(likes) + ' likes');
+    const meta = document.createElement('div'); meta.className = 'sub';
+    const published = r.published_utc ? 'Published ' + ftime(new Date(r.published_utc)) + ' · ' : '';
+    meta.textContent = published + 'Read ' + ftime(new Date(r.utc));
+    const link = document.createElement('a');
+    link.href = 'https://www.youtube.com/shorts/' + r.video_id;
+    link.textContent = 'Watch the Short';
+    card.append(lab, h, big, sub, meta, link);
+    cards.appendChild(card);
+  });
+  const subs = rows.map(r => r.subscribers).filter(s => s !== '' && s != null);
+  document.getElementById('yt-subs').textContent = subs.length ? fmt.n(num(subs[subs.length - 1])) : 'Not shown';
+  const subLine = document.getElementById('yt-subs-sub');
+  subLine.replaceChildren();
+  const a = document.createElement('a');
+  a.href = 'https://www.youtube.com/@MegaCookedGames';
+  a.textContent = '@MegaCookedGames';
+  subLine.appendChild(a);
+  if (!subs.length) subLine.appendChild(document.createTextNode(' · count is not public'));
+  const labelById = {}, ids = [];
+  rows.forEach(r => {
+    if (labelById[r.video_id]) return;
+    labelById[r.video_id] = r.audience === 'kids' ? 'Made for kids' : 'Not made for kids';
+    ids.push(r.video_id);
+  });
+  ids.sort((a, b) => (labelById[a] === 'Made for kids' ? 0 : 1) - (labelById[b] === 'Made for kids' ? 0 : 1));
+  const legend = document.getElementById('yt-legend');
+  legend.replaceChildren();
+  ids.forEach((id, i) => {
+    const span = document.createElement('span');
+    const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = `var(--c${i})`;
+    span.append(sw, document.createTextNode(labelById[id]));
+    legend.appendChild(span);
+  });
+  document.getElementById('yt-empty').hidden = rows.length > 0;
+  const byTime = new Map();
+  rows.forEach(r => {
+    const o = byTime.get(r.utc) || { utc: r.utc };
+    o[r.video_id] = num(r.views);
+    byTime.set(r.utc, o);
+  });
+  chart('ch-yt', [...byTime.values()], { label: 'YouTube views', x: d => new Date(d.utc), series: ids.map(id => ({ key: id, label: labelById[id], type: 'line' })), fmt: fmt.n, xfmt: ftime });
 }
 
 const tabs = [...document.querySelectorAll('[data-tab]')];
