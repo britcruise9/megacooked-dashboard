@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mega Cooked: growth dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+:root{--bg:#f7f6f3;--panel:#fff;--fg:#1d1c1a;--muted:#6b6862;--line:#e4e1da;--ok:#1f7a4d;--bad:#b4372f;--c0:#2f6fdb;--c1:#e0782b;--c2:#8a5cd0;--grid:#ece9e2}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--panel:#1f1f1d;--fg:#eeece7;--muted:#a19d95;--line:#33322f;--ok:#4fbf86;--bad:#f07a70;--c0:#6ea2ff;--c1:#f5a15c;--c2:#b592f2;--grid:#2b2a27}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;justify-content:space-between;margin-bottom:6px}
+h1{font:400 30px/1.1 Georgia,"Times New Roman",serif;margin:0}
+.lede{color:var(--muted);margin:8px 0 20px;max-width:72ch}
+.lede b{color:var(--fg);font-variant-numeric:tabular-nums}
+.refresh{display:flex;align-items:center;gap:12px}
+.refresh button{font:inherit;font-weight:600;background:var(--fg);color:var(--bg);border:0;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+.refresh button:disabled{opacity:.6;cursor:wait}
+.stamp{color:var(--muted);font-size:13px}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.tabs button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px;min-height:44px;color:var(--muted);cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--fg)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.lab{font-size:13px;color:var(--muted)}
+.big{font:400 30px/1.15 Georgia,serif;font-variant-numeric:tabular-nums;margin:6px 0 2px}
+.rbx{display:block;font:13px system-ui,sans-serif;color:var(--muted);margin-top:2px}
+.sub{font-size:13px;color:var(--muted)}
+.good{color:var(--ok)}.bad{color:var(--bad)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin-bottom:12px}
+h2{font-size:16px;font-weight:600;margin:0 0 6px}
+h3{font-size:16px;font-weight:600;margin:24px 0 10px}
+.chart{position:relative;min-height:220px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin-bottom:6px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.empty{color:var(--muted);font-size:13px;margin:6px 0 0}
+.tip{position:absolute;z-index:2;pointer-events:none;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.12);border-radius:6px;padding:6px 8px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+svg text{fill:var(--muted);font-size:11px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--muted);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+.frow{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) minmax(0,9em);gap:10px;align-items:center;margin:8px 0}
+.track{background:var(--bg);border-radius:4px;height:24px;overflow:hidden}
+.bar{height:100%;border-radius:4px;background:var(--c0)}
+.fnum{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+details{margin-top:16px}summary{cursor:pointer;color:var(--muted);min-height:32px}
+details p,details li{max-width:72ch}
+.foot{margin-top:24px;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Climb Mountain For Eggs: growth</h1>
+  <div class="refresh"><span class="stamp" id="stamp">Loading…</span><button id="refresh" type="button">Refresh data</button></div>
+</header>
+<p class="lede">Right now <b id="t-playing">—</b> players are in the game. Ad spend so far is <b id="t-spend">—</b> against <b id="t-earned">—</b> earned.</p>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+  <button role="tab" data-tab="players" aria-selected="false">Players</button>
+  <button role="tab" data-tab="money" aria-selected="false">Money</button>
+  <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
+  <button role="tab" data-tab="journey" aria-selected="false">Player journey</button>
+</nav>
+
+<section id="overview" class="pane">
+  <div class="figs">
+    <div class="card"><div class="lab">Playing now</div><div class="big" data-k="playing" data-f="n">—</div><div class="sub">Checked every ~10 min</div></div>
+    <div class="card"><div class="lab">Daily players</div><div class="big" data-k="dau" data-f="n">—</div><div class="sub">Latest full day</div></div>
+    <div class="card"><div class="lab">Total visits</div><div class="big" data-k="visits" data-f="n">—</div><div class="sub">All time</div></div>
+    <div class="card"><div class="lab">Net position</div><div class="big" data-k="net" data-f="usd" data-signed="1">—</div><div class="sub">Earnings minus ad spend</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Players online</h2><p class="empty" data-empty="players" hidden>No snapshots yet.</p><div class="chart" id="ch-ccu"></div></div>
+    <div class="card"><h2>Ad spend vs earnings, running total</h2><div class="legend"><span><i class="sw" style="background:var(--c0)"></i>Ad spend</span><span><i class="sw" style="background:var(--c1)"></i>Earnings</span></div><p class="empty" data-empty="money" hidden>Starts once ads run and Roblox reports earnings, about a day after launch.</p><div class="chart" id="ch-net"></div></div>
+  </div>
+</section>
+
+<section id="players" class="pane" hidden>
+  <div class="figs">
+    <div class="card"><div class="lab">New players</div><div class="big" data-k="newUsers" data-f="n">—</div><div class="sub">Latest full day</div></div>
+    <div class="card"><div class="lab">Come back next day (D1)</div><div class="big" data-k="d1" data-f="pct">—</div><div class="sub">Aim 15–25%</div></div>
+    <div class="card"><div class="lab">Still playing a week later (D7)</div><div class="big" data-k="d7" data-f="pct">—</div><div class="sub">Latest full day</div></div>
+    <div class="card"><div class="lab">Playtime per player</div><div class="big" data-k="playtime" data-f="min">—</div><div class="sub">Average, latest day</div></div>
+    <div class="card"><div class="lab">Like rating</div><div class="big" data-k="likeRate" data-f="pct">—</div><div class="sub">Thumbs up share</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Daily players and new players</h2><div class="legend"><span><i class="sw" style="background:var(--c0)"></i>Daily players</span><span><i class="sw" style="background:var(--c1)"></i>New players</span></div><p class="empty" data-empty="daily" hidden>Roblox publishes daily analytics about a day after launch.</p><div class="chart" id="ch-dau"></div></div>
+    <div class="card"><h2>Retention</h2><div class="legend"><span><i class="sw" style="background:var(--c0)"></i>Next day (D1)</span><span><i class="sw" style="background:var(--c1)"></i>Day 7 (D7)</span></div><p class="empty" data-empty="daily" hidden>D1 shows two days after launch, D7 after eight.</p><div class="chart" id="ch-ret"></div></div>
+  </div>
+</section>
+
+<section id="money" class="pane" hidden>
+  <div class="figs">
+    <div class="card"><div class="lab">Earned so far</div><div class="big" data-k="earned" data-f="usd">—</div><div class="sub">After Roblox's cut, at DevEx rate</div></div>
+    <div class="card"><div class="lab">Earned per daily player</div><div class="big" data-k="arpdau7" data-f="usd3">—</div><div class="sub">Last 7 days</div></div>
+    <div class="card"><div class="lab">Earned per new player</div><div class="big" data-k="perNew7" data-f="usd3">—</div><div class="sub">Last 7 days</div></div>
+    <div class="card"><div class="lab">Paying players</div><div class="big" data-k="payerRate7" data-f="pct">—</div><div class="sub">Share of daily players who bought</div></div>
+  </div>
+  <h3>What a player is worth vs what one costs</h3>
+  <div class="figs">
+    <div class="card"><div class="lab">Lifetime value (estimate)</div><div class="big" data-k="ltv" data-f="usd3">—</div><div class="sub">What one new player earns us over their time in the game</div></div>
+    <div class="card"><div class="lab">Expected days played</div><div class="big" data-k="lifeDays" data-f="days">—</div><div class="sub">From next-day and day-7 return rates</div></div>
+    <div class="card"><div class="lab">Cost to get a player</div><div class="big" data-k="cpp" data-f="usd3">—</div><div class="sub">Ad spend ÷ plays from ads</div></div>
+    <div class="card"><div class="lab">Value ÷ cost</div><div class="big" data-k="ltvRatio" data-f="x" data-ratio="1">—</div><div class="sub">Above 1× means ad players pay for themselves</div></div>
+    <div class="card"><div class="lab">Most we should pay per player</div><div class="big" data-k="maxBid" data-f="usd3">—</div><div class="sub">70% of lifetime value</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Earnings per day</h2><p class="empty" data-empty="money" hidden>Fills in about a day after launch.</p><div class="chart" id="ch-earn"></div></div>
+    <div class="card"><h2>Paying players per day</h2><p class="empty" data-empty="daily" hidden>Fills in about a day after launch.</p><div class="chart" id="ch-pay"></div></div>
+  </div>
+  <details><summary>How lifetime value is worked out</summary>
+    <p>We take the share of new players who come back the next day and after a week, draw the usual Roblox drop-off curve through those points, and add up expected days played over 6 months. That times what a daily player earns us is the lifetime value. Until day-7 data exists, the curve uses a typical drop-off. It starts rough and firms up daily. Ad players often stay less than organic ones, so treat early numbers as an upper bound.</p>
+    <p>Ads also pay indirectly: players who stay push the game into Roblox's free recommendations. Earnings are what we keep after Roblox's 30% cut, at the DevEx rate of $0.0038 per Robux (about 263 Robux per $1).</p>
+  </details>
+</section>
+
+<section id="ads" class="pane" hidden>
+  <div class="figs">
+    <div class="card"><div class="lab">Ad spend</div><div class="big" data-k="spend" data-f="usd">—</div><div class="sub">All campaigns, to date</div></div>
+    <div class="card"><div class="lab">Plays from ads</div><div class="big" data-k="plays" data-f="n">—</div><div class="sub">Players who joined from an ad</div></div>
+    <div class="card"><div class="lab">Cost per play</div><div class="big" data-k="cpp" data-f="usd3">—</div><div class="sub">Lower is better</div></div>
+    <div class="card"><div class="lab">Click-through rate</div><div class="big" data-k="ctr" data-f="pct">—</div><div class="sub">Clicks ÷ times shown</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Spend per day</h2><p class="empty" data-empty="adsDaily" hidden>No ad results yet. Roblox reviews new ads within about a day.</p><div class="chart" id="ch-spend"></div></div>
+    <div class="card"><h2>Cost per play by day</h2><p class="empty" data-empty="adsDaily" hidden>Shows once ads have plays.</p><div class="chart" id="ch-cpp"></div></div>
+  </div>
+  <div class="card"><h2>Which ad images work</h2><p class="empty" data-empty="creatives" hidden>One row per ad image once results come in.</p>
+    <div class="scroll"><table><thead><tr><th>Ad image</th><th>Shown</th><th>Clicks</th><th>CTR</th><th>Plays</th><th>Cost per play</th><th>Spend</th></tr></thead><tbody id="tb-creatives"></tbody></table></div></div>
+</section>
+
+<section id="journey" class="pane" hidden>
+  <div class="card"><h2>How far new players get in their first session</h2>
+    <p class="empty" data-empty="funnel" hidden>Fills in from the game's tracking about a day after launch. Each bar is the share of new players who reach that step; the biggest drop is what to fix first.</p>
+    <div id="funnel"></div></div>
+</section>
+
+<p class="foot">Players online is collected automatically every ~10 minutes. Analytics and ad results are updated daily. Mega Cooked · internal dashboard.</p>
+</main>
+<script>
+const RATE = 0.0038;
+const nz = v => v == null || isNaN(v);
+const fmt = {
+  n: v => nz(v) ? '—' : d3.format(',')(Math.round(v)),
+  usd: v => nz(v) ? '—' : (Math.abs(v) >= 100 ? d3.format('$,.0f')(v) : d3.format('$,.2f')(v)),
+  usd3: v => nz(v) ? '—' : d3.format('$,.3f')(v),
+  rbx: v => nz(v) ? '' : d3.format(',')(Math.round(v / RATE)) + ' R$',
+  pct: v => nz(v) ? '—' : d3.format('.1%')(v),
+  min: v => nz(v) ? '—' : d3.format('.1f')(v) + ' min',
+  days: v => nz(v) ? '—' : d3.format('.1f')(v) + ' days',
+  x: v => nz(v) ? '—' : d3.format('.2f')(v) + '×'
+};
+const num = x => (x === '' || x == null || isNaN(+x)) ? null : +x;
+const sum = (rows, k) => rows.reduce((s, r) => s + (num(r[k]) || 0), 0);
+const pday = d3.utcParse('%Y-%m-%d');
+const fday = d3.utcFormat('%b %-d'), ftime = d3.timeFormat('%b %-d, %-I:%M %p');
+let D = {};
+
+async function load() {
+  const t = Date.now();
+  const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
+  const [players, daily, ads, funnel] = await Promise.all(['players', 'daily', 'ads', 'funnel'].map(get));
+  daily.sort((a, b) => a.date < b.date ? -1 : 1);
+  D = { players, daily, ads, funnel };
+  D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
+  D.kpi = kpi(players, daily, ads);
+  render();
+  const last = players.length ? new Date(players[players.length - 1].utc) : null;
+  document.getElementById('stamp').textContent = last ? 'Players data from ' + ftime(last) : 'No data yet';
+}
+
+function kpi(players, daily, ads) {
+  const last = players.length ? players[players.length - 1] : {};
+  const ld = daily.length ? daily[daily.length - 1] : {};
+  const w = daily.slice(-7);
+  const spend = sum(ads, 'spend_usd'), earned = sum(daily, 'robux_earned') * RATE;
+  const plays = sum(ads, 'plays'), imps = sum(ads, 'impressions'), clicks = sum(ads, 'clicks');
+  const dau7 = sum(w, 'dau'), new7 = sum(w, 'new_users'), rev7 = sum(w, 'robux_earned') * RATE, pay7 = sum(w, 'payers');
+  const ups = num(last.upVotes) || 0, downs = num(last.downVotes) || 0;
+  const avg = k => { const xs = w.map(r => num(r[k])).filter(x => x != null && x > 0); return xs.length ? d3.mean(xs) : null; };
+  const d1a = avg('d1_retention'), d7a = avg('d7_retention');
+  let lifeDays = null;
+  if (d1a) { const b = (d7a && d7a < d1a) ? Math.log(d1a / d7a) / Math.log(7) : 0.8; lifeDays = 1; for (let t = 1; t <= 180; t++) lifeDays += Math.min(1, d1a * Math.pow(t, -b)); }
+  const arpdau7 = dau7 ? rev7 / dau7 : null;
+  const ltv = (arpdau7 != null && lifeDays != null) ? arpdau7 * lifeDays : null;
+  const cpp = plays ? spend / plays : null;
+  return { playing: num(last.playing), visits: num(last.visits), likeRate: ups + downs ? ups / (ups + downs) : null,
+    dau: num(ld.dau), newUsers: num(ld.new_users), d1: num(ld.d1_retention), d7: num(ld.d7_retention), playtime: num(ld.avg_playtime_min),
+    spend, earned, net: earned - spend, plays, cpp, ctr: imps ? clicks / imps : null,
+    arpdau7, perNew7: new7 ? rev7 / new7 : null, payerRate7: dau7 ? pay7 / dau7 : null,
+    lifeDays, ltv, ltvRatio: (ltv != null && cpp) ? ltv / cpp : null, maxBid: ltv != null ? ltv * 0.7 : null };
+}
+function money(daily, ads) {
+  const m = new Map(), g = d => { if (!m.has(d)) m.set(d, { date: d, spend: 0, earned: 0 }); return m.get(d); };
+  ads.forEach(r => r.date && (g(r.date).spend += num(r.spend_usd) || 0));
+  daily.forEach(r => r.date && (g(r.date).earned += (num(r.robux_earned) || 0) * RATE));
+  let cs = 0, ce = 0;
+  return [...m.values()].sort((a, b) => a.date < b.date ? -1 : 1).map(r => ({ ...r, cumSpend: cs += r.spend, cumEarned: ce += r.earned }));
+}
+function adsDaily(ads) {
+  const m = new Map();
+  ads.forEach(r => { if (!r.date) return; const o = m.get(r.date) || { date: r.date, spend: 0, impressions: 0, clicks: 0, plays: 0 };
+    o.spend += num(r.spend_usd) || 0; o.impressions += num(r.impressions) || 0; o.clicks += num(r.clicks) || 0; o.plays += num(r.plays) || 0; m.set(r.date, o); });
+  return [...m.values()].sort((a, b) => a.date < b.date ? -1 : 1).map(o => ({ ...o, cpp: o.plays ? o.spend / o.plays : null }));
+}
+function creatives(ads) {
+  const m = new Map();
+  ads.forEach(r => { const k = r.creative || 'Unknown'; const o = m.get(k) || { creative: k, impressions: 0, clicks: 0, plays: 0, spend: 0 };
+    o.impressions += num(r.impressions) || 0; o.clicks += num(r.clicks) || 0; o.plays += num(r.plays) || 0; o.spend += num(r.spend_usd) || 0; m.set(k, o); });
+  return [...m.values()].map(o => ({ ...o, ctr: o.impressions ? o.clicks / o.impressions : null, cpp: o.plays ? o.spend / o.plays : null })).sort((a, b) => b.plays - a.plays);
+}
+
+const usdR = v => nz(v) ? '—' : fmt.usd(v) + ' · ' + fmt.rbx(v);
+function chart(id, rows, cfg) {
+  const el = document.getElementById(id); el.replaceChildren();
+  const pts = rows.map(r => ({ x: cfg.x(r), r })).filter(p => p.x instanceof Date && !isNaN(p.x)).sort((a, b) => a.x - b.x);
+  el.hidden = !pts.length; if (!pts.length) return;
+  const W = Math.max(260, el.clientWidth || 360), H = 220, m = { t: 10, r: 14, b: 26, l: 10 };
+  const val = (r, k) => num(r[k]);
+  const ymax = d3.max(pts, p => d3.max(cfg.series, s => val(p.r, s.key) || 0)) || 1;
+  const y = d3.scaleLinear().domain([0, ymax * 1.08]).nice().range([H - m.b, m.t]);
+  const ticks = y.ticks(4); m.l = 12 + d3.max(ticks, t => cfg.fmt(t).length) * 6.5;
+  const xd = d3.extent(pts, p => p.x); if (+xd[0] === +xd[1]) { xd[0] = new Date(+xd[0] - 432e5); xd[1] = new Date(+xd[1] + 432e5); }
+  const bars = cfg.series.filter(s => s.type === 'bar');
+  const bw = Math.max(2, Math.min(30, (W - m.l - m.r) / pts.length * 0.7));
+  const x = d3.scaleUtc().domain(xd).range([m.l + (bars.length ? bw : 0), W - m.r - (bars.length ? bw : 0)]);
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', cfg.label);
+  svg.append('g').selectAll('line').data(ticks).join('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', d => y(d)).attr('y2', d => y(d)).style('stroke', 'var(--grid)');
+  svg.append('g').selectAll('text').data(ticks).join('text').attr('x', m.l - 6).attr('y', d => y(d) + 4).attr('text-anchor', 'end').text(d => cfg.fmt(d));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 120))).tickSizeOuter(0)).call(g => g.selectAll('.domain,line').style('stroke', 'var(--line)'));
+  cfg.series.forEach((s, i) => {
+    const col = `var(--c${i})`;
+    if (s.type === 'bar') { const j = bars.indexOf(s), w = bw / bars.length;
+      svg.append('g').selectAll('rect').data(pts).join('rect').attr('x', p => x(p.x) - bw / 2 + j * w).attr('width', Math.max(1, w - 1)).attr('y', p => y(val(p.r, s.key) || 0)).attr('height', p => y(0) - y(val(p.r, s.key) || 0)).style('fill', col);
+    } else { const ok = pts.filter(p => val(p.r, s.key) != null);
+      svg.append('path').datum(ok).attr('fill', 'none').attr('stroke-width', 2).style('stroke', col).attr('d', d3.line().x(p => x(p.x)).y(p => y(val(p.r, s.key))));
+      if (ok.length < 40) svg.append('g').selectAll('circle').data(ok).join('circle').attr('cx', p => x(p.x)).attr('cy', p => y(val(p.r, s.key))).attr('r', 3).style('fill', col); }
+  });
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.appendChild(tip);
+  const hair = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--muted)').style('display', 'none');
+  const bis = d3.bisector(p => p.x).center;
+  svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('pointermove', ev => { const p = pts[bis(pts, x.invert(d3.pointer(ev)[0]))]; if (!p) return;
+      hair.style('display', null).attr('x1', x(p.x)).attr('x2', x(p.x)); tip.replaceChildren();
+      const h = document.createElement('div'); h.style.fontWeight = '600'; h.textContent = cfg.xfmt(p.x); tip.appendChild(h);
+      cfg.series.forEach(s => { const d = document.createElement('div'); d.textContent = s.label + ': ' + (cfg.tfmt || cfg.fmt)(val(p.r, s.key)); tip.appendChild(d); });
+      tip.hidden = false; const tw = tip.offsetWidth, px = x(p.x); tip.style.left = (px + 12 + tw > W ? Math.max(0, px - tw - 12) : px + 12) + 'px'; tip.style.top = m.t + 'px'; })
+    .on('pointerleave', () => { tip.hidden = true; hair.style('display', 'none'); });
+}
+
+function render() {
+  const k = D.kpi;
+  document.querySelectorAll('[data-k]').forEach(el => {
+    const f = el.dataset.f, v = k[el.dataset.k]; el.textContent = fmt[f](v);
+    if (f === 'usd' || f === 'usd3') { const s = document.createElement('span'); s.className = 'rbx'; s.textContent = fmt.rbx(v); el.appendChild(s); }
+    if (el.dataset.signed) { el.classList.toggle('good', v > 0.005); el.classList.toggle('bad', v < -0.005); }
+    if (el.dataset.ratio) { el.classList.toggle('good', v != null && v >= 1); el.classList.toggle('bad', v != null && v < 1); }
+  });
+  document.getElementById('t-playing').textContent = fmt.n(k.playing);
+  document.getElementById('t-spend').textContent = nz(k.spend) ? '—' : fmt.usd(k.spend) + ' (' + fmt.rbx(k.spend) + ')';
+  document.getElementById('t-earned').textContent = nz(k.earned) ? '—' : fmt.usd(k.earned) + ' (' + fmt.rbx(k.earned) + ')';
+  ['players', 'daily', 'money', 'adsDaily', 'creatives', 'funnel'].forEach(id => document.querySelectorAll(`[data-empty="${id}"]`).forEach(e => e.hidden = (D[id] || []).length > 0));
+  const dx = d => pday(d.date);
+  chart('ch-ccu', D.players, { label: 'Players online', x: d => new Date(d.utc), series: [{ key: 'playing', label: 'Playing', type: 'line' }], fmt: fmt.n, xfmt: ftime });
+  chart('ch-net', D.money, { label: 'Running totals', x: dx, series: [{ key: 'cumSpend', label: 'Ad spend', type: 'line' }, { key: 'cumEarned', label: 'Earnings', type: 'line' }], fmt: fmt.usd, tfmt: usdR, xfmt: fday });
+  chart('ch-dau', D.daily, { label: 'Daily and new players', x: dx, series: [{ key: 'dau', label: 'Daily players', type: 'bar' }, { key: 'new_users', label: 'New players', type: 'bar' }], fmt: fmt.n, xfmt: fday });
+  chart('ch-ret', D.daily, { label: 'Retention', x: dx, series: [{ key: 'd1_retention', label: 'D1', type: 'line' }, { key: 'd7_retention', label: 'D7', type: 'line' }], fmt: fmt.pct, xfmt: fday });
+  chart('ch-earn', D.money, { label: 'Earnings per day', x: dx, series: [{ key: 'earned', label: 'Earned', type: 'bar' }], fmt: fmt.usd, tfmt: usdR, xfmt: fday });
+  chart('ch-pay', D.daily, { label: 'Paying players per day', x: dx, series: [{ key: 'payers', label: 'Paying players', type: 'bar' }], fmt: fmt.n, xfmt: fday });
+  chart('ch-spend', D.adsDaily, { label: 'Spend per day', x: dx, series: [{ key: 'spend', label: 'Spend', type: 'bar' }], fmt: fmt.usd, tfmt: usdR, xfmt: fday });
+  chart('ch-cpp', D.adsDaily, { label: 'Cost per play', x: dx, series: [{ key: 'cpp', label: 'Cost per play', type: 'line' }], fmt: fmt.usd3, xfmt: fday });
+  const tb = document.getElementById('tb-creatives'); tb.replaceChildren();
+  D.creatives.forEach(d => { const tr = document.createElement('tr');
+    [d.creative, fmt.n(d.impressions), fmt.n(d.clicks), fmt.pct(d.ctr), fmt.n(d.plays), fmt.usd3(d.cpp), usdR(d.spend)].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
+  const fn = document.getElementById('funnel'); fn.replaceChildren();
+  const rows = D.funnel.map(r => ({ step: +r.step, name: r.name, players: +r.players || 0 })).sort((a, b) => a.step - b.step);
+  const first = rows.length ? rows[0].players : 0;
+  rows.forEach(r => { const row = document.createElement('div'); row.className = 'frow'; const share = first ? r.players / first : 0;
+    const a = document.createElement('div'); a.textContent = r.name;
+    const t = document.createElement('div'); t.className = 'track'; const b = document.createElement('div'); b.className = 'bar'; b.style.width = share * 100 + '%'; t.appendChild(b);
+    const c = document.createElement('div'); c.className = 'fnum'; c.textContent = fmt.n(r.players) + ' · ' + fmt.pct(share);
+    row.append(a, t, c); fn.appendChild(row); });
+}
+
+const tabs = [...document.querySelectorAll('[data-tab]')];
+const show = id => { if (!tabs.some(b => b.dataset.tab === id)) id = 'overview';
+  tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
+  document.querySelectorAll('.pane').forEach(p => p.hidden = p.id !== id); if (D.kpi) render(); };
+tabs.forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.tab); show(b.dataset.tab); }));
+show(location.hash.slice(1));
+const btn = document.getElementById('refresh');
+btn.addEventListener('click', async () => { btn.disabled = true; btn.textContent = 'Refreshing…'; await load(); btn.disabled = false; btn.textContent = 'Refresh data'; });
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>
