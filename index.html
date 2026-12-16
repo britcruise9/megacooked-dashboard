@@ -45,6 +45,7 @@ th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-spa
 th{font-weight:600;color:var(--muted);font-size:13px}
 th:first-child,td:first-child{text-align:left}
 .frow{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) minmax(0,9em);gap:10px;align-items:center;margin:8px 0}
+.frow.cash{grid-template-columns:minmax(0,11em) minmax(0,1fr) minmax(0,16em)}
 .track{background:var(--bg);border-radius:4px;height:24px;overflow:hidden}
 .bar{height:100%;border-radius:4px;background:var(--c0)}
 .fnum{text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
@@ -120,6 +121,20 @@ a{color:var(--c0)}
     <div class="card"><h2>Earnings per day</h2><p class="empty" data-empty="money" hidden>Fills in about a day after launch.</p><div class="chart" id="ch-earn"></div></div>
     <div class="card"><h2>Paying players per day</h2><p class="empty" data-empty="daily" hidden>Fills in about a day after launch.</p><div class="chart" id="ch-pay"></div></div>
   </div>
+  <h3>Cash economy</h3>
+  <p class="sub" id="cash-asof">In-game Cash, not Robux.</p>
+  <div class="figs">
+    <div class="card"><div class="lab">Cash earned</div><div class="big" id="cash-earned">—</div><div class="sub" id="cash-earned-sub">Transactions</div></div>
+    <div class="card"><div class="lab">Cash spent</div><div class="big" id="cash-spent">—</div><div class="sub" id="cash-spent-sub">Transactions</div></div>
+    <div class="card"><div class="lab">Average wallet</div><div class="big" id="cash-wallet">—</div><div class="sub">Mean balance at this pull</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>Where Cash came from</h2><div id="cash-sources"></div></div>
+    <div class="card"><h2>Where Cash was spent</h2><div id="cash-sinks"></div></div>
+  </div>
+  <h3>Custom events</h3>
+  <div class="card"><p class="empty" id="events-empty">No custom events in this pull.</p>
+    <div class="scroll"><table><thead><tr><th>Event</th><th>Count</th><th>Players</th><th>Detail</th></tr></thead><tbody id="tb-events"></tbody></table></div></div>
   <details><summary>How lifetime value is worked out</summary>
     <p>We take the share of new players who come back the next day and after a week, draw the usual Roblox drop-off curve through those points, and add up expected days played over 6 months. That times what a daily player earns us is the lifetime value. Until day-7 data exists, the curve uses a typical drop-off. It starts rough and firms up daily. Ad players often stay less than organic ones, so treat early numbers as an upper bound.</p>
     <p>Ads also pay indirectly: players who stay push the game into Roblox's free recommendations. Earnings are what we keep after Roblox's 30% cut, at the DevEx rate of $0.0038 per Robux (about 263 Robux per $1).</p>
@@ -150,6 +165,9 @@ a{color:var(--c0)}
 
 <section id="journey" class="pane" hidden>
   <div class="card"><h2>How far new players get in their first session</h2>
+    <p class="sub" id="onboard-asof"></p>
+    <p class="empty" id="onboard-empty">No onboarding analytics yet.</p>
+    <div id="onboarding"></div>
     <p class="empty" data-empty="funnel" hidden>Fills in from the game's tracking about a day after launch. Each bar is the share of new players who reach that step; the biggest drop is what to fix first.</p>
     <div id="funnel"></div></div>
 </section>
@@ -186,10 +204,11 @@ let D = {};
 async function load() {
   const t = Date.now();
   const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
-  const [players, daily, ads, funnel, youtube, adsManager] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager'].map(get));
+  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events'].map(get));
   daily.sort((a, b) => a.date < b.date ? -1 : 1);
   youtube.sort((a, b) => a.utc < b.utc ? -1 : 1);
-  D = { players, daily, ads, funnel, youtube, adsManager };
+  onboarding.sort((a, b) => (+a.step) - (+b.step));
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   render();
@@ -327,6 +346,8 @@ function render() {
   renderOverviewExtras();
   renderAdsSnapshot();
   renderYoutube();
+  renderOnboarding();
+  renderEconomy();
 }
 
 function paintUsd(el, value) {
@@ -336,8 +357,59 @@ function paintUsd(el, value) {
 function renderOverviewExtras() {
   const k = D.kpi;
   document.getElementById('k-likes-favs').textContent = (k.upVotes == null && k.favorites == null) ? '—' : fmt.n(k.upVotes) + ' · ' + fmt.n(k.favorites);
-  document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver);
-  document.getElementById('sub-players-ever').textContent = k.playersEver == null ? 'No daily data yet' : 'Sum of new players by day';
+  const join = (D.onboarding || []).find(r => (r.name || '').toLowerCase() === 'join');
+  const joined = join ? num(join.players) : null;
+  document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver != null ? k.playersEver : joined);
+  document.getElementById('sub-players-ever').textContent = k.playersEver != null ? 'Sum of new players by day' : (joined != null ? 'Joined · analytics 7:24 AM PT, Dec 16' : 'No daily data yet');
+}
+function hbars(el, rows, total, cash) {
+  el.replaceChildren();
+  rows.forEach(r => {
+    const row = document.createElement('div'); row.className = cash ? 'frow cash' : 'frow';
+    const value = num(r.players != null && r.players !== '' ? r.players : r.cash) || 0;
+    const share = total ? value / total : 0;
+    const a = document.createElement('div'); a.textContent = r.name || r.item;
+    const t = document.createElement('div'); t.className = 'track';
+    const b = document.createElement('div'); b.className = 'bar'; b.style.width = Math.max(0, share) * 100 + '%'; t.appendChild(b);
+    const c = document.createElement('div'); c.className = 'fnum';
+    c.textContent = cash ? fmt.n(value) + ' · ' + fmt.n(num(r.transactions)) + ' tx' : fmt.n(value) + ' · ' + fmt.pct(share);
+    row.append(a, t, c); el.appendChild(row);
+  });
+}
+function renderOnboarding() {
+  const rows = D.onboarding || [];
+  const el = document.getElementById('onboarding');
+  document.getElementById('onboard-empty').hidden = rows.length > 0;
+  document.querySelectorAll('[data-empty="funnel"]').forEach(e => { if (rows.length) e.hidden = true; });
+  if (!rows.length) { el.replaceChildren(); document.getElementById('onboard-asof').textContent = ''; return; }
+  document.getElementById('onboard-asof').textContent = 'Roblox analytics, 7:24 AM PT, Dec 16, 2026. Each bar is the share of players who joined.';
+  const first = num(rows[0].players) || 0;
+  hbars(el, rows, first, false);
+}
+function renderEconomy() {
+  const summary = D.cashSummary || [];
+  const by = metric => summary.find(r => r.metric === metric);
+  const earned = by('earned'), spent = by('spent'), wallet = by('avg_wallet');
+  const label = (earned && earned.as_of_label) || (spent && spent.as_of_label) || '';
+  document.getElementById('cash-asof').textContent = label ? 'In-game Cash, not Robux. Roblox analytics, ' + label + '.' : 'In-game Cash, not Robux.';
+  document.getElementById('cash-earned').textContent = earned ? fmt.n(num(earned.value)) : '—';
+  document.getElementById('cash-spent').textContent = spent ? fmt.n(num(spent.value)) : '—';
+  document.getElementById('cash-wallet').textContent = wallet ? fmt.n(num(wallet.value)) : '—';
+  document.getElementById('cash-earned-sub').textContent = earned && earned.transactions !== '' ? fmt.n(num(earned.transactions)) + ' transactions' : 'Transactions';
+  document.getElementById('cash-spent-sub').textContent = spent && spent.transactions !== '' ? fmt.n(num(spent.transactions)) + ' transactions' : 'Transactions';
+  const items = D.cashEconomy || [];
+  const sources = items.filter(r => r.direction === 'earned');
+  const sinks = items.filter(r => r.direction === 'spent');
+  hbars(document.getElementById('cash-sources'), sources, sources.reduce((s, r) => s + (num(r.cash) || 0), 0), true);
+  hbars(document.getElementById('cash-sinks'), sinks, sinks.reduce((s, r) => s + (num(r.cash) || 0), 0), true);
+  const tb = document.getElementById('tb-events'); tb.replaceChildren();
+  const events = D.customEvents || [];
+  document.getElementById('events-empty').hidden = events.length > 0;
+  events.forEach(r => {
+    const tr = document.createElement('tr');
+    [r.event, fmt.n(num(r.count)), fmt.n(num(r.players)), r.detail || '—'].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
 }
 function renderAdsSnapshot() {
   const snap = (D.adsManager || []).filter(r => r.as_of_label).slice(-1)[0];
