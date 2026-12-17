@@ -1,0 +1,43 @@
+device,step,name,players
+All devices,1,Join,125
+All devices,2,First egg picked up,61
+All devices,3,First egg placed,56
+All devices,4,First hatch,56
+All devices,5,Level 2 unlocked,51
+All devices,6,First shop open,32
+All devices,7,First purchase prompt,29
+Computer,1,Join,23
+Computer,2,First egg picked up,16
+Computer,3,First egg placed,14
+Computer,4,First hatch,14
+Computer,5,Level 2 unlocked,10
+Computer,6,First shop open,5
+Computer,7,First purchase prompt,4
+Phone (Android),1,Join,20
+Phone (Android),2,First egg picked up,14
+Phone (Android),3,First egg placed,13
+Phone (Android),4,First hatch,13
+Phone (Android),5,Level 2 unlocked,13
+Phone (Android),6,First shop open,8
+Phone (Android),7,First purchase prompt,7
+Phone (iPhone),1,Join,29
+Phone (iPhone),2,First egg picked up,11
+Phone (iPhone),3,First egg placed,11
+Phone (iPhone),4,First hatch,11
+Phone (iPhone),5,Level 2 unlocked,11
+Phone (iPhone),6,First shop open,7
+Phone (iPhone),7,First purchase prompt,7
+Tablet (Android),1,Join,17
+Tablet (Android),2,First egg picked up,6
+Tablet (Android),3,First egg placed,6
+Tablet (Android),4,First hatch,6
+Tablet (Android),5,Level 2 unlocked,6
+Tablet (Android),6,First shop open,5
+Tablet (Android),7,First purchase prompt,4
+Tablet (iPad),1,Join,35
+Tablet (iPad),2,First egg picked up,13
+Tablet (iPad),3,First egg placed,11
+Tablet (iPad),4,First hatch,11
+Tablet (iPad),5,Level 2 unlocked,10
+Tablet (iPad),6,First shop open,6
+Tablet (iPad),7,First purchase prompt,6

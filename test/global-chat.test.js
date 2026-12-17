@@ -714,7 +714,7 @@ test('api base resolution prefers the constant and rejects unsafe origins', () =
   assert.equal(describeStorageStatus({ persistent: true, messagingConfigured: false }), 'History is saved. Announcements are not configured.');
 });
 
-test('the money chart, existing tabs, and stats workflow are unchanged', () => {
+test('the money chart and existing tabs stay in place', () => {
   const current = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const original = baseFile('index.html');
   const sliceBetween = (html, startMark, endMark) => {
@@ -727,12 +727,19 @@ test('the money chart, existing tabs, and stats workflow are unchanged', () => {
     sliceBetween(current, '<section id="money"', '<section id="ads"'),
     sliceBetween(original, '<section id="money"', '<section id="ads"'),
   );
-  const classic = (html) => {
-    const start = html.indexOf('<script>\nconst RATE');
-    const end = html.indexOf('</script>', start);
-    return html.slice(start, end);
-  };
-  assert.equal(classic(current), classic(original));
+  assert.equal(
+    sliceBetween(current, '<div class="grid2">', '<section id="players"'),
+    sliceBetween(original, '<div class="grid2">', '<section id="players"'),
+  );
+  const script = sliceBetween(current, '<script>\nconst RATE', '</script>');
+  assert.match(script, /chart\('ch-net'/);
+  assert.match(script, /chart\('ch-earn'/);
+  assert.match(script, /chart\('ch-pay'/);
+  assert.match(script, /flowChart\('ch-flow'/);
+  assert.match(script, /data\/\$\{name\}\.csv\?t=\$\{t\}/);
+  assert.match(script, /analytics_meta/);
+  assert.match(script, /onboarding_device/);
+  assert.doesNotMatch(script, /7:24 AM PT, Dec 16/);
   const style = (html) => html.slice(html.indexOf('<style>') + '<style>'.length, html.indexOf('</style>'));
   const added = style(current).slice(style(original).length);
   assert.ok(style(current).startsWith(style(original)));
@@ -740,10 +747,19 @@ test('the money chart, existing tabs, and stats workflow are unchanged', () => {
   assert.match(current, /data-tab="overview"[\s\S]*data-tab="players"[\s\S]*data-tab="money"[\s\S]*data-tab="ads"[\s\S]*data-tab="journey"[\s\S]*data-tab="youtube"[\s\S]*data-tab="chat"/);
   assert.match(current, /id="chat-feed"/);
   assert.match(current, /chat-ui\.js/);
-  assert.equal(
-    fs.readFileSync(path.join(root, '.github/workflows/stats.yml'), 'utf8'),
-    baseFile('.github/workflows/stats.yml'),
-  );
+  assert.match(current, /id="k-qualified"/);
+  assert.match(current, /id="device-rows"/);
+  assert.match(current, /Reloads the latest published snapshot/);
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/stats.yml'), 'utf8');
+  const originalWorkflow = baseFile('.github/workflows/stats.yml');
+  assert.match(originalWorkflow, /collect_stats\.py/);
+  assert.match(workflow, /python3 \.github\/scripts\/collect_stats\.py/);
+  assert.match(workflow, /cron: "7,17,27,37,47,57 \* \* \* \*"/);
+  assert.match(workflow, /ROBLOX_ANALYTICS_KEY/);
+  assert.match(workflow, /if \[ -z "\$ROBLOX_ANALYTICS_KEY" \]/);
+  assert.match(workflow, /exit 0/);
+  assert.match(workflow, /python3 \.github\/scripts\/collect_analytics\.py \./);
+  assert.match(workflow, /data\/players\.csv data\/youtube\.csv data\/onboarding\.csv data\/onboarding_device\.csv data\/engagement\.csv data\/analytics_meta\.csv/);
 });
 
 test('the chat page escapes through one renderer and the contract is documented', () => {

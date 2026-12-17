@@ -84,13 +84,28 @@ a{color:var(--c0)}
 .chat-badge{font-size:11px;line-height:1.4;border:1px solid var(--line);border-radius:999px;padding:1px 7px}
 .chat-meta time{margin-left:auto;font-variant-numeric:tabular-nums}
 .chat-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.refresh-hit{position:relative;display:inline-flex}
+.refresh-note{position:absolute;z-index:3;right:0;top:calc(100% + 6px);width:max-content;max-width:36ch;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;box-shadow:0 4px 14px rgba(0,0,0,.12);opacity:0;pointer-events:none}
+.refresh-hit:hover .refresh-note,.refresh-hit:focus-within .refresh-note{opacity:1}
+#device-rows .frow{grid-template-columns:minmax(0,9.5em) minmax(0,1fr) minmax(0,12em)}
+@media (max-width:760px){
+  #onboarding .frow{grid-template-columns:minmax(0,8.2em) minmax(4.5em,1fr) auto;gap:8px}
+  #onboarding .fnum,#device-rows .fnum{font-size:12px}
+  #device-rows .frow{grid-template-columns:minmax(0,7.2em) minmax(3em,1fr) auto;gap:8px}
+}
 </style>
 </head>
 <body>
 <main>
 <header>
   <h1>Climb Mountain For Eggs: growth</h1>
-  <div class="refresh"><span class="stamp" id="stamp">Loading…</span><button id="refresh" type="button">Refresh data</button></div>
+  <div class="refresh">
+    <span class="stamp" id="stamp">Loading…</span>
+    <span class="refresh-hit">
+      <button id="refresh" type="button" title="Reloads the latest published snapshot. New numbers appear when the scheduled collector runs." aria-describedby="refresh-note">Refresh data</button>
+      <span class="stamp refresh-note" id="refresh-note" role="tooltip">Reloads the latest published snapshot. New numbers appear when the scheduled collector runs.</span>
+    </span>
+  </div>
 </header>
 <p class="lede">Right now <b id="t-playing">—</b> players are in the game. Ad spend so far is <b id="t-spend">—</b> against <b id="t-earned">—</b> earned.</p>
 <nav class="tabs" role="tablist">
@@ -106,7 +121,7 @@ a{color:var(--c0)}
 <section id="overview" class="pane">
   <div class="figs">
     <div class="card"><div class="lab">Playing now</div><div class="big" data-k="playing" data-f="n">—</div><div class="sub">Checked every ~10 min</div></div>
-    <div class="card"><div class="lab">Daily players</div><div class="big" data-k="dau" data-f="n">—</div><div class="sub">Latest full day</div></div>
+    <div class="card"><div class="lab">Daily players</div><div class="big" data-k="dau" data-f="n">—</div><div class="sub" id="sub-dau">Latest full day</div></div>
     <div class="card"><div class="lab">Visits ever</div><div class="big" data-k="visits" data-f="n">—</div><div class="sub">All time</div></div>
     <div class="card"><div class="lab">Players ever</div><div class="big" id="k-players-ever">—</div><div class="sub" id="sub-players-ever">No daily data yet</div></div>
     <div class="card"><div class="lab">Most online at once</div><div class="big" data-k="maxOnline" data-f="n">—</div><div class="sub">Highest collected snapshot</div></div>
@@ -202,12 +217,29 @@ a{color:var(--c0)}
 </section>
 
 <section id="journey" class="pane" hidden>
+  <div class="figs">
+    <div class="card"><div class="lab">Daily players</div><div class="big" id="k-dau-live">—</div><div class="sub" id="sub-dau-live">Latest reported day</div></div>
+    <div class="card"><div class="lab">Average session length</div><div class="big" id="k-session">—</div><div class="sub" id="sub-session">Latest reported day</div></div>
+    <div class="card">
+      <div class="lab">Qualified players</div>
+      <div class="big" id="k-qualified">—</div>
+      <div class="sub" id="sub-qualified">Cumulative</div>
+      <div class="track" id="qualified-track" hidden style="margin-top:8px" aria-hidden="true"><div class="bar" id="qualified-bar"></div></div>
+    </div>
+  </div>
+  <p class="sub" id="engage-note">Roblox Analytics daily data can lag Creator Hub's live Manage Audience counter.</p>
   <div class="card"><h2>How far new players get in their first session</h2>
     <p class="sub" id="onboard-asof"></p>
     <p class="empty" id="onboard-empty">No onboarding analytics yet.</p>
     <div id="onboarding"></div>
     <p class="empty" data-empty="funnel" hidden>Fills in from the game's tracking about a day after launch. Each bar is the share of new players who reach that step; the biggest drop is what to fix first.</p>
     <div id="funnel"></div></div>
+  <div class="card">
+    <h2>First egg pickup by device</h2>
+    <p class="sub">Joined vs. players who picked up their first egg. Pickup is that count divided by joined.</p>
+    <p class="empty" id="device-empty">No device breakdown yet.</p>
+    <div id="device-rows"></div>
+  </div>
 </section>
 
 <section id="youtube" class="pane" hidden>
@@ -292,12 +324,15 @@ let D = {};
 async function load() {
   const t = Date.now();
   const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
-  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly'].map(get));
+  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, analyticsMeta] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly', 'onboarding_device', 'engagement', 'analytics_meta'].map(get));
   daily.sort((a, b) => a.date < b.date ? -1 : 1);
   youtube.sort((a, b) => a.utc < b.utc ? -1 : 1);
   onboarding.sort((a, b) => (+a.step) - (+b.step));
   cashHourly.sort((a, b) => (+a.ord) - (+b.ord));
-  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly };
+  engagement.sort((a, b) => a.date < b.date ? -1 : 1);
+  const meta = {};
+  analyticsMeta.forEach(r => { if (r.key) meta[r.key] = r.value; });
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   render();
@@ -436,6 +471,8 @@ function render() {
   renderAdsSnapshot();
   renderYoutube();
   renderOnboarding();
+  renderEngagement();
+  renderDevices();
   renderEconomy();
 }
 
@@ -449,7 +486,69 @@ function renderOverviewExtras() {
   const join = (D.onboarding || []).find(r => (r.name || '').toLowerCase() === 'join');
   const joined = join ? num(join.players) : null;
   document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver != null ? k.playersEver : joined);
-  document.getElementById('sub-players-ever').textContent = k.playersEver != null ? 'Sum of new players by day' : (joined != null ? 'Joined · analytics 7:24 AM PT, Dec 16' : 'No daily data yet');
+  const stamp = analyticsStamp(false);
+  document.getElementById('sub-players-ever').textContent = k.playersEver != null ? 'Sum of new players by day' : (joined != null ? (stamp ? 'Joined · analytics ' + stamp : 'Joined · onboarding analytics') : 'No daily data yet');
+}
+function analyticsStamp(withYear) {
+  const iso = D.meta && D.meta.as_of_utc;
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(+d)) return '';
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s+/g, ' ');
+  const monthDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' }).format(d);
+  if (!withYear) return time + ' PT, ' + monthDay;
+  const year = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric' }).format(d);
+  return time + ' PT, ' + monthDay + ', ' + year;
+}
+function latestEngagement(rows) {
+  for (let i = (rows || []).length - 1; i >= 0; i--) {
+    if (num(rows[i].dau) != null || num(rows[i].avg_session_min) != null) return rows[i];
+  }
+  return null;
+}
+function renderEngagement() {
+  const latest = latestEngagement(D.engagement);
+  const day = latest && latest.date && pday(latest.date) ? fday(pday(latest.date)) : '';
+  document.getElementById('k-dau-live').textContent = latest ? fmt.n(num(latest.dau)) : '—';
+  document.getElementById('k-session').textContent = latest ? fmt.min(num(latest.avg_session_min)) : '—';
+  document.getElementById('sub-dau-live').textContent = day ? day + ' · latest reported day' : 'Latest reported day';
+  document.getElementById('sub-session').textContent = day ? day + ' · latest reported day' : 'Latest reported day';
+  const total = num(D.meta && D.meta.qualified_total);
+  const target = num(D.meta && D.meta.qualified_target);
+  const goal = target == null ? 100 : target;
+  document.getElementById('k-qualified').textContent = total == null ? '—' : fmt.n(total) + ' / ' + fmt.n(goal);
+  document.getElementById('sub-qualified').textContent = 'Cumulative qualified players';
+  const track = document.getElementById('qualified-track');
+  if (total == null || !goal) track.hidden = true;
+  else { track.hidden = false; document.getElementById('qualified-bar').style.width = Math.max(0, Math.min(1, total / goal)) * 100 + '%'; }
+  if (D.kpi && D.kpi.dau == null && latest && num(latest.dau) != null) {
+    const el = document.querySelector('#overview [data-k="dau"]');
+    if (el) el.textContent = fmt.n(num(latest.dau));
+    if (day) document.getElementById('sub-dau').textContent = day + ' · latest reported day';
+  }
+}
+const DEVICE_LABELS = [['Computer', 'Computer'], ['Phone (Android)', 'Android phone'], ['Phone (iPhone)', 'iPhone'], ['Tablet (Android)', 'Android tablet'], ['Tablet (iPad)', 'iPad']];
+function renderDevices() {
+  const rows = D.onboardingDevice || [];
+  const el = document.getElementById('device-rows');
+  el.replaceChildren();
+  const shown = DEVICE_LABELS.map(([key, label]) => {
+    const join = rows.find(r => r.device === key && String(r.step) === '1');
+    const pick = rows.find(r => r.device === key && String(r.step) === '2');
+    if (!join && !pick) return null;
+    return { label, joined: num(join && join.players) || 0, picked: num(pick && pick.players) || 0 };
+  }).filter(Boolean);
+  document.getElementById('device-empty').hidden = shown.length > 0;
+  shown.forEach(d => {
+    const share = d.joined ? d.picked / d.joined : null;
+    const row = document.createElement('div'); row.className = 'frow';
+    const a = document.createElement('div'); a.textContent = d.label;
+    const t = document.createElement('div'); t.className = 'track';
+    const b = document.createElement('div'); b.className = 'bar'; b.style.width = (share || 0) * 100 + '%'; t.appendChild(b);
+    const c = document.createElement('div'); c.className = 'fnum';
+    c.textContent = fmt.n(d.picked) + ' / ' + fmt.n(d.joined) + ' · ' + fmt.pct(share);
+    row.append(a, t, c); el.appendChild(row);
+  });
 }
 function hbars(el, rows, total, cash) {
   el.replaceChildren();
@@ -471,7 +570,8 @@ function renderOnboarding() {
   document.getElementById('onboard-empty').hidden = rows.length > 0;
   document.querySelectorAll('[data-empty="funnel"]').forEach(e => { if (rows.length) e.hidden = true; });
   if (!rows.length) { el.replaceChildren(); document.getElementById('onboard-asof').textContent = ''; return; }
-  document.getElementById('onboard-asof').textContent = 'Roblox analytics, 7:24 AM PT, Dec 16, 2026. Each bar is the share of players who joined.';
+  const stamp = analyticsStamp(true);
+  document.getElementById('onboard-asof').textContent = stamp ? 'Roblox analytics, ' + stamp + '. Each bar is the share of players who joined.' : 'Each bar is the share of players who joined.';
   const first = num(rows[0].players) || 0;
   hbars(el, rows, first, false);
 }
