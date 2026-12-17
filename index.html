@@ -58,6 +58,32 @@ details{margin-top:16px}summary{cursor:pointer;color:var(--muted);min-height:32p
 details p,details li{max-width:72ch}
 .foot{margin-top:24px;font-size:13px;color:var(--muted)}
 a{color:var(--c0)}
+.chat-lock{max-width:420px}
+.chat-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:12px;align-items:start}
+@media (max-width:760px){.chat-layout{grid-template-columns:minmax(0,1fr)}}
+.chat-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.chat-head h2{margin:0}
+.chat-field{display:block;margin:12px 0 4px;font-size:13px;color:var(--muted)}
+.chat-lock input,.chat-compose input{display:block;width:100%;margin:0 0 2px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
+.chat-count{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.chat-count.bad,.chat-status.bad{color:var(--bad)}
+.chat-status{min-height:1.2em;margin:8px 0 0}
+.chat-status.good{color:var(--ok)}
+.chat-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.chat-head .chat-actions{margin-top:0}
+.chat-actions button{font:inherit;font-weight:600;background:var(--fg);color:var(--bg);border:0;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+.chat-actions button.secondary,.chat-filters button{font:inherit;font-weight:600;background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer}
+.chat-actions button:disabled{opacity:.6;cursor:wait}
+.chat-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.chat-filters button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.chat-feed{display:flex;flex-direction:column;gap:8px;max-height:min(70vh,640px);overflow:auto}
+.chat-msg{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+.chat-msg.announce{box-shadow:inset 3px 0 0 var(--c1)}
+.chat-meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;font-size:13px;color:var(--muted)}
+.chat-name{color:var(--fg);font-weight:600}
+.chat-badge{font-size:11px;line-height:1.4;border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+.chat-meta time{margin-left:auto;font-variant-numeric:tabular-nums}
+.chat-text{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -74,6 +100,7 @@ a{color:var(--c0)}
   <button role="tab" data-tab="ads" aria-selected="false">Ads</button>
   <button role="tab" data-tab="journey" aria-selected="false">Player journey</button>
   <button role="tab" data-tab="youtube" aria-selected="false">YouTube</button>
+  <button role="tab" data-tab="chat" aria-selected="false">Global Chat</button>
 </nav>
 
 <section id="overview" class="pane">
@@ -189,6 +216,56 @@ a{color:var(--c0)}
   </div>
   <div class="grid2" id="yt-cards"></div>
   <div class="card"><h2>Views</h2><div class="legend" id="yt-legend"></div><p class="empty" id="yt-empty">No YouTube snapshots yet.</p><div class="chart" id="ch-yt"></div></div>
+</section>
+
+<section id="chat" class="pane" hidden>
+  <form id="chat-unlock" class="card chat-lock" method="post" action="#chat" autocomplete="on">
+    <h2>Global Chat</h2>
+    <p class="sub">Enter the dashboard password to read player chat or send an announcement.</p>
+    <label class="chat-field" for="chat-password">Password</label>
+    <input id="chat-password" type="password" autocomplete="current-password" required>
+    <div id="chat-api-config">
+      <label class="chat-field" for="chat-api-base">API base URL</label>
+      <input id="chat-api-base" type="url" inputmode="url" placeholder="https://your-project.vercel.app" autocomplete="off" spellcheck="false">
+      <p class="empty">Paste the Vercel origin once. It is saved in this browser.</p>
+    </div>
+    <div class="chat-actions"><button id="chat-unlock-btn" type="submit">Unlock</button></div>
+    <p id="chat-unlock-status" class="chat-status" role="status"></p>
+  </form>
+  <div id="chat-open" hidden>
+    <div class="chat-layout">
+      <form id="chat-compose" class="card chat-compose" method="post" action="#chat" autocomplete="off">
+        <div class="chat-head">
+          <h2>Global announcement</h2>
+          <div class="chat-actions"><button id="chat-lock-btn" class="secondary" type="button">Lock</button></div>
+        </div>
+        <label class="chat-field" for="chat-message">Message</label>
+        <input id="chat-message" type="text" maxlength="200" autocomplete="off" aria-describedby="chat-count" placeholder="Say something to every live server" required>
+        <div class="chat-count" id="chat-count">0 / 200</div>
+        <label class="chat-field" for="chat-sender">From</label>
+        <input id="chat-sender" type="text" maxlength="40" autocomplete="off" value="Mega Cooked">
+        <div class="chat-actions"><button id="chat-send" type="submit">Send</button></div>
+        <p id="chat-send-status" class="chat-status" role="status"></p>
+      </form>
+      <div class="card">
+        <div class="chat-head">
+          <h2>In-game chat</h2>
+          <div class="chat-actions">
+            <button id="chat-pause" class="secondary" type="button" aria-pressed="false">Pause</button>
+            <button id="chat-refresh" class="secondary" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="chat-filters" role="group" aria-label="Filter messages">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="chat" aria-pressed="false">Player Chat</button>
+          <button type="button" data-filter="announce" aria-pressed="false">Announcements</button>
+        </div>
+        <p id="chat-live-status" class="sub"></p>
+        <p id="chat-empty" class="empty">No messages yet.</p>
+        <div id="chat-feed" class="chat-feed" aria-label="In-game messages"></div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <p class="foot">Players online and YouTube counts are collected automatically about every 10 minutes. Analytics and ad results are updated daily. Mega Cooked · internal dashboard.</p>
@@ -583,5 +660,7 @@ btn.addEventListener('click', async () => { btn.disabled = true; btn.textContent
 load();
 setInterval(load, 5 * 60 * 1000);
 </script>
+<!-- Global Chat calls CHAT_API_BASE at the top of chat-ui.js -->
+<script type="module" src="chat-ui.js"></script>
 </body>
 </html>
