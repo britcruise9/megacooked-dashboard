@@ -21,10 +21,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch public Roblox and YouTube stats
         run: python3 .github/scripts/collect_stats.py
+      - name: Fetch Roblox Analytics
+        env:
+          ROBLOX_ANALYTICS_KEY: ${{ secrets.ROBLOX_ANALYTICS_KEY }}
+        run: |
+          if [ -z "$ROBLOX_ANALYTICS_KEY" ]; then
+            echo "ROBLOX_ANALYTICS_KEY is not set; skipping analytics collection."
+            exit 0
+          fi
+          python3 .github/scripts/collect_analytics.py .
       - name: Commit
         run: |
           git config user.name "stats-bot"
           git config user.email "stats-bot@users.noreply.github.com"
-          git add data/players.csv data/youtube.csv
+          git add data/players.csv data/youtube.csv data/onboarding.csv data/onboarding_device.csv data/engagement.csv data/analytics_meta.csv
           git commit -m "stats" || exit 0
           git pull --rebase -q && git push -q

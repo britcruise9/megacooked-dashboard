@@ -1,8 +1,8 @@
 step,name,players
-1,Join,3
-2,First egg picked up,2
-3,First egg placed,2
-4,First hatch,2
-5,Level 2 unlocked,2
-6,First shop open,2
-7,First purchase prompt,2
+1,Join,125
+2,First egg picked up,61
+3,First egg placed,56
+4,First hatch,56
+5,Level 2 unlocked,51
+6,First shop open,32
+7,First purchase prompt,29
