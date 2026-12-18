@@ -747,7 +747,9 @@ test('the money chart and existing tabs stay in place', () => {
   assert.match(current, /data-tab="overview"[\s\S]*data-tab="players"[\s\S]*data-tab="money"[\s\S]*data-tab="ads"[\s\S]*data-tab="journey"[\s\S]*data-tab="youtube"[\s\S]*data-tab="chat"/);
   assert.match(current, /id="chat-feed"/);
   assert.match(current, /chat-ui\.js/);
-  assert.match(current, /id="k-qualified"/);
+  assert.match(current, /id="k-dau-live"/);
+  assert.match(current, /id="k-session"/);
+  assert.doesNotMatch(current, /id="k-qualified"|Qualified players|engage-note|Cumulative qualified players/);
   assert.match(current, /id="device-rows"/);
   assert.match(current, /Reloads the latest published snapshot/);
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/stats.yml'), 'utf8');
