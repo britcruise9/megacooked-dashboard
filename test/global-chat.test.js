@@ -754,6 +754,18 @@ test('the money chart and existing tabs stay in place', () => {
   assert.match(current, /Pulls fresh numbers from Roblox, Roblox Analytics and YouTube right now/);
   assert.match(current, /id="win-slider"/);
   assert.match(current, /\/api\/dashboard/);
+  assert.doesNotMatch(current, /id="funnel"|getElementById\('funnel'\)|data-empty="funnel"/);
+  assert.match(current, /id="onboarding"/);
+  assert.match(current, /id="ad-funnel"/);
+  assert.match(current, /<section id="creative"/);
+  assert.match(current, /data-tab="creative"/);
+  assert.match(current, /Roblox median ~14\.6 min \(~9\.6 min obbies, ~16\.8 min simulators\)\./);
+  assert.match(current, /total game sessions/);
+  assert.match(current, /unique players/);
+  assert.match(current, /No active thumbnail A\/B test data yet/);
+  assert.match(current, /ad\.campaign:read/);
+  assert.match(current, /id="tb-creative"/);
+  assert.match(current, /id="cr-spend"/);
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/stats.yml'), 'utf8');
   const originalWorkflow = baseFile('.github/workflows/stats.yml');
   assert.match(originalWorkflow, /collect_stats\.py/);

@@ -23,6 +23,27 @@ const DEVICES = [
   ['Tablet (Android)', [['Platform', 'Tablet'], ['OperatingSystem', 'Android']]],
   ['Tablet (iPad)', [['Platform', 'Tablet'], ['OperatingSystem', 'iOS']]],
 ];
+// Image filenames from Ads Manager, keyed by AdId. The analytics key does not
+// return filenames; fill these in when the mapping is known.
+const AD_LABEL_MAP = {
+  '762e1592-c948-4082-b727-ed52ee848465': '',
+  '18b013c8-60d5-4fa6-bf7d-98cd67c9d177': '',
+  'e3692a97-20b8-4b89-afe7-e1b427ad9d9c': '',
+  '50743a68-22fd-46e1-96ac-132dae183561': '',
+  '9ab7ad3c-2247-4824-b42f-cb987243a29e': '',
+  '47fbcab0-3447-4544-a320-7638ec48227f': '',
+};
+// Cumulative Sponsored Ads totals through Dec 18, 2:00 AM PT (10:00 UTC).
+const CREATIVE_SNAPSHOT_UTC = '2026-12-18T10:00:00Z';
+const CREATIVE_SNAPSHOT = [
+  ['762e1592-c948-4082-b727-ed52ee848465', 70572, 749, 45.86],
+  ['18b013c8-60d5-4fa6-bf7d-98cd67c9d177', 26321, 169, 13.64],
+  ['e3692a97-20b8-4b89-afe7-e1b427ad9d9c', 24318, 316, 26.69],
+  ['50743a68-22fd-46e1-96ac-132dae183561', 8191, 108, 6.56],
+  ['9ab7ad3c-2247-4824-b42f-cb987243a29e', 5087, 59, 4.61],
+  ['47fbcab0-3447-4544-a320-7638ec48227f', 4753, 57, 4.48],
+];
+const CREATIVE_TTL_MS = 8 * 60 * 1000;
 const YT_AUDIENCE = { rCAb7wUsU1Y: 'not_kids', '7bLrqZJ1bqg': 'kids' };
 const UA = 'Mozilla/5.0 (compatible; MegaCookedDashboard/1.0)';
 
@@ -124,8 +145,99 @@ function seriesByDay(resp) {
 const total = resp => { const pts = (resp.values || []).flatMap(v => v.dataPoints || []); return pts.length ? Number(pts[pts.length - 1].value) : null; };
 const dimValues = (resp, dim) => ((resp.values || []).find(v => v.dimension === dim)?.values || []).map(v => v.value);
 
+function metricRows(resp, dimension) {
+  const rows = [];
+  for (const v of (resp && resp.values) || []) {
+    const parts = v.breakdowns || v.breakdownValue || [];
+    const b = parts.find(x => x && x.dimension === dimension) || (parts.length === 1 ? parts[0] : null);
+    if (!b || b.value == null) continue;
+    const pts = v.dataPoints || v.datapoints || [];
+    const raw = pts.length ? Number(pts[pts.length - 1].value) : 0;
+    rows.push({
+      key: String(b.value),
+      label: b.displayValue && String(b.displayValue) !== String(b.value) ? String(b.displayValue) : '',
+      value: Number.isFinite(raw) ? raw : 0,
+    });
+  }
+  return rows;
+}
+
+function adLabel(id, apiLabel) {
+  if (AD_LABEL_MAP[id]) return AD_LABEL_MAP[id];
+  if (apiLabel && apiLabel !== id) return apiLabel;
+  return '';
+}
+
+function snapshotCreative(message) {
+  return {
+    status: 'fallback',
+    source: 'snapshot',
+    as_of_utc: CREATIVE_SNAPSHOT_UTC,
+    as_of_label: 'Dec 18, 2:00 AM PT',
+    ads: CREATIVE_SNAPSHOT.map(([ad_id, impressions, clicks, spend_usd]) => ({
+      ad_id, label: AD_LABEL_MAP[ad_id] || '', impressions, clicks, spend_usd,
+    })),
+    thumbnails: [],
+    message,
+    age_s: null,
+    stale: false,
+  };
+}
+
+// Four Sponsored Ads queries, cached for 8 minutes. A 429 or any other failure
+// returns the Dec 18 snapshot instead of failing the rest of /api/dashboard.
+async function collectCreative(end, force) {
+  const fallback = (message) => snapshotCreative(message);
+  try {
+    const r = await cached('creative', CREATIVE_TTL_MS, force, async () => {
+      if (Date.now() < RL.resetAt && RL.remaining <= 8) throw new RateLimited();
+      const specs = [
+        ['SponsoredAdsImpressions', 'AdId'],
+        ['SponsoredAdsClicks', 'AdId'],
+        ['SponsoredAdsSpendUsd', 'AdId'],
+        ['ThumbnailImpressions', 'ThumbnailAsset'],
+      ];
+      const got = await Promise.all(specs.map(([metric, dimension]) => aq({
+        metric, granularity: 'None', breakdown: [dimension], startTime: LAUNCH, endTime: end,
+      }, 'metrics', 8).then(value => ({ ok: true, value }), error => ({ ok: false, error }))));
+      const [impr, clicks, spend, thumbs] = got;
+      const failed = [impr, clicks, spend].find(x => !x.ok);
+      if (failed) throw failed.error;
+      const byId = new Map();
+      const take = (rows, field, round) => {
+        for (const row of rows) {
+          const cur = byId.get(row.key) || { ad_id: row.key, label: adLabel(row.key, row.label), impressions: 0, clicks: 0, spend_usd: 0 };
+          cur.label = cur.label || adLabel(row.key, row.label);
+          cur[field] = round ? Math.round(row.value) : Math.round(row.value * 100) / 100;
+          byId.set(row.key, cur);
+        }
+      };
+      take(metricRows(impr.value, 'AdId'), 'impressions', true);
+      take(metricRows(clicks.value, 'AdId'), 'clicks', true);
+      take(metricRows(spend.value, 'AdId'), 'spend_usd', false);
+      const ads = [...byId.values()].sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+      const thumbnails = (thumbs.ok ? metricRows(thumbs.value, 'ThumbnailAsset') : [])
+        .map(t => ({ asset_id: t.key, label: t.label, impressions: Math.round(t.value || 0) }))
+        .sort((a, b) => b.impressions - a.impressions);
+      return { status: 'live', source: 'live', as_of_utc: end, ads, thumbnails, message: '' };
+    });
+    return { ...r.value, age_s: r.age_s, stale: !!r.stale, status: r.stale && r.value.status === 'live' ? 'stale' : r.value.status, message: r.stale ? (r.error || r.value.message || 'Showing the last live reading.') : r.value.message };
+  } catch (e) {
+    const limited = !!(e && e.rateLimited) || /rate limit/i.test((e && e.message) || '');
+    return fallback(limited
+      ? 'Live Sponsored Ads metrics were rate-limited, so this is the Dec 18, 2:00 AM PT snapshot.'
+      : 'Live Sponsored Ads metrics did not answer, so this is the Dec 18, 2:00 AM PT snapshot.');
+  }
+}
+
 async function collectAnalytics(since, until, force, isNow) {
-  if (!analyticsKey()) return { status: 'missing_key', message: 'ROBLOX_ANALYTICS_KEY is not set on the Vercel project yet.' };
+  if (!analyticsKey()) {
+    return {
+      status: 'missing_key',
+      message: 'ROBLOX_ANALYTICS_KEY is not set on the Vercel project yet.',
+      creative: { status: 'missing_key', ads: [], thumbnails: [], message: 'ROBLOX_ANALYTICS_KEY is not set, so live Sponsored Ads metrics are unavailable.' },
+    };
+  }
   const start = iso(since || LAUNCH), end = iso(until);
   const wkey = start + '|' + (isNow ? 'now' : end);
   const errors = [], freshness = {};
@@ -216,12 +328,24 @@ async function collectAnalytics(since, until, force, isNow) {
     note('custom_events', ev); customEvents = ev.value;
   } catch (e) { errors.push('custom events: ' + e.message); }
 
+  // Sponsored ads run last and only when the 30/min budget still has room.
+  // A miss serves the Dec 18 snapshot and does not add an error for the rest of the page.
+  let creative;
+  try {
+    const creativeForce = !!force && (Date.now() >= RL.resetAt || RL.remaining > 12);
+    creative = await collectCreative(end, creativeForce);
+    freshness.creative = { age_s: creative.age_s || 0, stale: !!creative.stale, source: creative.source };
+  } catch (e) {
+    creative = snapshotCreative('Live Sponsored Ads metrics did not answer, so this is the Dec 18, 2:00 AM PT snapshot.');
+  }
+
   return {
     status: funnel ? 'live' : 'error',
     message: funnel ? '' : 'Roblox Analytics did not answer: ' + (errors[0] || 'unknown error'),
     as_of_utc: end,
     window_start_utc: start,
     onboarding, onboarding_device: onboardingDevice, engagement,
+    creative,
     qualified_total: qualifiedTotal,
     qualified_target: QUALIFIED_TARGET,
     custom_events: customEvents,
@@ -289,7 +413,8 @@ async function build(since, until, force, isNow) {
       custom_events: 'any start time (minute precision); OneHour buckets also available',
       journeys: 'any start time (minute precision), cumulative over the window',
       dau_qualified_session: 'daily only (Roblox reports full days; the current day appears after Roblox closes it)',
-      rate_limit: 'Roblox analytics allows about 30 requests per minute per key; funnel and device split re-query on every refresh, Journeys every 5 min, custom events every 3 min, daily metrics every 30 min',
+      rate_limit: 'Roblox analytics allows about 30 requests per minute per key; funnel and device split re-query on every refresh, Journeys every 5 min, custom events every 3 min, daily metrics every 30 min, sponsored ad creatives about every 8 min',
+      sponsored_ads: 'all-time totals by ad; a rate limit serves the Dec 18, 2:00 AM PT snapshot and does not fail the rest of this response',
       roblox_live: 'live at request time',
       youtube: 'public channel RSS counts at request time',
     },
@@ -329,4 +454,11 @@ export default async function handler(req, res) {
   if (!degraded) { cache.set(key, { at: Date.now(), body }); if (cache.size > 50) cache.delete(cache.keys().next().value); }
   res.setHeader('cache-control', refresh || degraded ? 'no-store' : 'public, max-age=0, s-maxage=300, stale-while-revalidate=60');
   res.status(200).json({ ...body, cache: { hit: false, age_s: 0, ttl_s: 300, refreshed: refresh } });
+}
+
+export function resetDashboardForTests() {
+  cache.clear();
+  comp.clear();
+  RL.remaining = 30;
+  RL.resetAt = 0;
 }
