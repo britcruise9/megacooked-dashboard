@@ -736,7 +736,7 @@ test('the money chart and existing tabs stay in place', () => {
   assert.match(script, /chart\('ch-earn'/);
   assert.match(script, /chart\('ch-pay'/);
   assert.match(script, /flowChart\('ch-flow'/);
-  assert.match(script, /data\/\$\{name\}\.csv\?t=\$\{t\}/);
+  assert.match(script, /d3\.csv\('data\/' \+ name \+ '\.csv\?t=' \+ t/);
   assert.match(script, /analytics_meta/);
   assert.match(script, /onboarding_device/);
   assert.doesNotMatch(script, /7:24 AM PT, Dec 16/);
@@ -751,7 +751,9 @@ test('the money chart and existing tabs stay in place', () => {
   assert.match(current, /id="k-session"/);
   assert.doesNotMatch(current, /id="k-qualified"|Qualified players|engage-note|Cumulative qualified players/);
   assert.match(current, /id="device-rows"/);
-  assert.match(current, /Reloads the latest published snapshot/);
+  assert.match(current, /Pulls fresh numbers from Roblox, Roblox Analytics and YouTube right now/);
+  assert.match(current, /id="win-slider"/);
+  assert.match(current, /\/api\/dashboard/);
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/stats.yml'), 'utf8');
   const originalWorkflow = baseFile('.github/workflows/stats.yml');
   assert.match(originalWorkflow, /collect_stats\.py/);
