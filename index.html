@@ -93,6 +93,21 @@ a{color:var(--c0)}
   #onboarding .fnum,#device-rows .fnum{font-size:12px}
   #device-rows .frow{grid-template-columns:minmax(0,7.2em) minmax(3em,1fr) auto;gap:8px}
 }
+
+:root{--c3:#1f9e89;--c4:#c2417a;--c5:#7a8a1f;--c6:#5a6b8c;--c7:#b8860b}
+.winbar{margin:0 0 20px;padding:12px 16px}
+.win-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px}
+.win-head b{font-weight:600}
+.win-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.win-presets button{font:inherit;font-size:13px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:6px 12px;min-height:36px;cursor:pointer}
+.win-presets button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.win-pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center}
+.win-pick input[type=datetime-local]{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:36px}
+.win-pick input[type=range]{width:100%;accent-color:var(--fg)}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.live-dot.off{background:var(--muted)}
+.jstages{margin:8px 0 0;padding-left:1.2em;color:var(--muted);font-size:13px}
+@media (max-width:560px){.win-pick{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -102,8 +117,8 @@ a{color:var(--c0)}
   <div class="refresh">
     <span class="stamp" id="stamp">Loading…</span>
     <span class="refresh-hit">
-      <button id="refresh" type="button" title="Reloads the latest published snapshot. New numbers appear when the scheduled collector runs." aria-describedby="refresh-note">Refresh data</button>
-      <span class="stamp refresh-note" id="refresh-note" role="tooltip">Reloads the latest published snapshot. New numbers appear when the scheduled collector runs.</span>
+      <button id="refresh" type="button" title="Pulls fresh numbers from Roblox, Roblox Analytics and YouTube right now." aria-describedby="refresh-note">Refresh now</button>
+      <span class="stamp refresh-note" id="refresh-note" role="tooltip">Pulls fresh numbers from Roblox, Roblox Analytics and YouTube right now. The page also refreshes itself every 5 minutes.</span>
     </span>
   </div>
 </header>
@@ -118,14 +133,32 @@ a{color:var(--c0)}
   <button role="tab" data-tab="chat" aria-selected="false">Global Chat</button>
 </nav>
 
+<div class="card winbar" id="winbar">
+  <div class="win-head"><span class="lab">Time window</span><b id="win-label">All time</b><span class="sub" id="win-live"></span></div>
+  <div class="win-presets" role="group" aria-label="Time window presets">
+    <button type="button" data-preset="build" aria-pressed="false">Since build</button>
+    <button type="button" data-preset="tutorial" aria-pressed="false">Since tutorial</button>
+    <button type="button" data-preset="1h" aria-pressed="false">Last 1h</button>
+    <button type="button" data-preset="6h" aria-pressed="false">Last 6h</button>
+    <button type="button" data-preset="24h" aria-pressed="false">Last 24h</button>
+    <button type="button" data-preset="7d" aria-pressed="false">Last 7d</button>
+    <button type="button" data-preset="all" aria-pressed="true">All time</button>
+  </div>
+  <div class="win-pick">
+    <label class="sub" for="win-start">Start at <input type="datetime-local" id="win-start" step="60"></label>
+    <input type="range" id="win-slider" step="300000" aria-label="Start time slider">
+  </div>
+  <p class="sub" id="win-note" style="margin:8px 0 0">Funnel, device pickup, custom events and Journeys start at the exact minute you pick. Players online and YouTube charts are trimmed to the window. Roblox only reports daily players and session length by full day. Money, ads and cash are not filtered.</p>
+</div>
+
 <section id="overview" class="pane">
   <div class="figs">
-    <div class="card"><div class="lab">Playing now</div><div class="big" data-k="playing" data-f="n">—</div><div class="sub">Checked every ~10 min</div></div>
+    <div class="card"><div class="lab">Playing now</div><div class="big" data-k="playing" data-f="n">—</div><div class="sub" id="sub-playing">Live from Roblox</div></div>
     <div class="card"><div class="lab">Daily players</div><div class="big" data-k="dau" data-f="n">—</div><div class="sub" id="sub-dau">Latest full day</div></div>
     <div class="card"><div class="lab">Visits ever</div><div class="big" data-k="visits" data-f="n">—</div><div class="sub">All time</div></div>
     <div class="card"><div class="lab">Players ever</div><div class="big" id="k-players-ever">—</div><div class="sub" id="sub-players-ever">No daily data yet</div></div>
     <div class="card"><div class="lab">Most online at once</div><div class="big" data-k="maxOnline" data-f="n">—</div><div class="sub">Highest collected snapshot</div></div>
-    <div class="card"><div class="lab">Likes and favorites</div><div class="big" id="k-likes-favs">—</div><div class="sub">Likes · favorites</div></div>
+    <div class="card"><div class="lab">Likes and favorites</div><div class="big" id="k-likes-favs">—</div><div class="sub" id="sub-likes-favs">Likes · favorites</div></div>
     <div class="card netcard"><div class="lab">Net position</div><div class="big" data-k="net" data-f="usd" data-signed="1">—</div><div class="sub" id="sub-net">Earnings minus ad spend</div></div>
   </div>
   <div class="grid2">
@@ -233,11 +266,18 @@ a{color:var(--c0)}
     <p class="empty" id="device-empty">No device breakdown yet.</p>
     <div id="device-rows"></div>
   </div>
+  <div class="card" id="journey-card">
+    <h2>Analytics Journeys · FirstSession</h2>
+    <p class="sub" id="journey-status">Loading…</p>
+    <div id="journey-rows"></div>
+  </div>
 </section>
 
 <section id="youtube" class="pane" hidden>
   <div class="figs">
     <div class="card"><div class="lab">Subscribers</div><div class="big" id="yt-subs">—</div><div class="sub" id="yt-subs-sub"><a href="https://www.youtube.com/@MegaCookedGames">@MegaCookedGames</a></div></div>
+    <div class="card"><div class="lab">Shorts views</div><div class="big" id="yt-total-views">—</div><div class="sub" id="yt-total-sub">All channel videos</div></div>
+    <div class="card"><div class="lab">Shorts likes</div><div class="big" id="yt-total-likes">—</div><div class="sub">All channel videos</div></div>
   </div>
   <div class="grid2" id="yt-cards"></div>
   <div class="card"><h2>Views</h2><div class="legend" id="yt-legend"></div><p class="empty" id="yt-empty">No YouTube snapshots yet.</p><div class="chart" id="ch-yt"></div></div>
@@ -293,7 +333,7 @@ a{color:var(--c0)}
   </div>
 </section>
 
-<p class="foot">Players online and YouTube counts are collected automatically about every 10 minutes. Analytics and ad results are updated daily. Mega Cooked · internal dashboard.</p>
+<p class="foot">Roblox, Roblox Analytics and YouTube are pulled live by the dashboard API (cached up to 5 minutes; Refresh now skips the cache). Ad and cash results are updated daily. Mega Cooked · internal dashboard.</p>
 </main>
 <script>
 const RATE = 0.0038;
@@ -314,26 +354,136 @@ const pday = d3.utcParse('%Y-%m-%d');
 const fday = d3.utcFormat('%b %-d'), ftime = d3.timeFormat('%b %-d, %-I:%M %p');
 let D = {};
 
-async function load() {
+const TUTORIAL_UTC = '2026-12-18T01:19:00Z';
+const BUILD_UTC = '2026-12-17T18:38:16Z', BUILD_SHA = 'b37f40a', LAUNCH_UTC = '2026-12-14T00:00:00Z';
+const API_BASE = /\.github\.io$/.test(location.hostname) ? 'https://megacooked-dashboard.vercel.app' : '';
+const WIN_KEY = 'megacooked.window';
+const tzName = (() => { try { return new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName').value; } catch { return ''; } })();
+const ltime = d => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d) + (tzName ? ' ' + tzName : '');
+const ldate = d => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d) + (tzName ? ' ' + tzName : '');
+let WIN = (() => { try { return JSON.parse(localStorage.getItem(WIN_KEY)) || { preset: 'all' }; } catch { return { preset: 'all' }; } })();
+let API_STATE = null, LOADING = false, LAST_LOAD = 0, RETRY_T = null;
+function winStart() {
+  const now = Date.now(), h = 3600e3;
+  switch (WIN.preset) {
+    case 'build': return new Date(BUILD_UTC);
+    case 'tutorial': return new Date(TUTORIAL_UTC);
+    case '1h': return new Date(Math.floor((now - h) / 300000) * 300000);
+    case '6h': return new Date(Math.floor((now - 6 * h) / 300000) * 300000);
+    case '24h': return new Date(Math.floor((now - 24 * h) / 300000) * 300000);
+    case '7d': return new Date(Math.floor((now - 168 * h) / 300000) * 300000);
+    case 'custom': return WIN.start ? new Date(WIN.start) : null;
+    default: return null;
+  }
+}
+const toLocalInput = d => { const z = new Date(+d - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
+function paintWindow() {
+  const s = winStart();
+  document.querySelectorAll('[data-preset]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === WIN.preset)));
+  const bb = document.querySelector('[data-preset="build"]'); if (bb) bb.textContent = 'Since ' + ltime(new Date(BUILD_UTC)) + ' build (' + BUILD_SHA + ')';
+  const tb = document.querySelector('[data-preset="tutorial"]'); if (tb) tb.textContent = 'Since ' + ltime(new Date(TUTORIAL_UTC)) + ' tutorial';
+  const labels = { tutorial: 'Since ' + ldate(new Date(TUTORIAL_UTC)) + ' tutorial', build: 'Since ' + ltime(new Date(BUILD_UTC)) + ' build (' + BUILD_SHA + ')', '1h': 'Last 1 hour', '6h': 'Last 6 hours', '24h': 'Last 24 hours', '7d': 'Last 7 days', all: 'All time (since launch)' };
+  document.getElementById('win-label').textContent = WIN.preset === 'custom' && s ? 'Since ' + ldate(s) : (labels[WIN.preset] || 'All time');
+  const sl = document.getElementById('win-slider'), inp = document.getElementById('win-start');
+  sl.min = Date.parse(LAUNCH_UTC); sl.max = Math.ceil(Date.now() / 300000) * 300000;
+  sl.value = s ? +s : sl.min;
+  inp.min = toLocalInput(new Date(Date.parse(LAUNCH_UTC))); inp.max = toLocalInput(new Date());
+  inp.value = s ? toLocalInput(s) : '';
+}
+function setWindow(w) { WIN = w; try { localStorage.setItem(WIN_KEY, JSON.stringify(WIN)); } catch { } paintWindow(); load(false); }
+const strOrBlank = v => v == null ? '' : String(v);
+
+async function load(force) {
+  if (LOADING && !force) return;
+  LOADING = true;
   const t = Date.now();
-  const get = name => d3.csv(`data/${name}.csv?t=${t}`, { cache: 'no-store' }).catch(() => []);
-  const [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, analyticsMeta] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly', 'onboarding_device', 'engagement', 'analytics_meta'].map(get));
+  const start = winStart();
+  let api = null;
+  if (API_STATE !== 'absent') {
+    try {
+      const qs = new URLSearchParams();
+      if (start) qs.set('since', start.toISOString());
+      if (force) { qs.set('refresh', '1'); qs.set('t', String(t)); } else qs.set('b', String(Math.floor(t / 300000)));
+      const r = await fetch(API_BASE + '/api/dashboard?' + qs, { cache: force ? 'no-store' : 'default' });
+      if (r.ok) { api = await r.json(); API_STATE = 'ok'; } else if (r.status === 404) API_STATE = 'absent'; else API_STATE = 'error';
+    } catch { API_STATE = API_BASE ? 'error' : 'absent'; }
+  }
+  const get = name => (api && api.csv && api.csv[name]) ? Promise.resolve(d3.csvParse(api.csv[name])) : d3.csv('data/' + name + '.csv?t=' + t, { cache: 'no-store' }).catch(() => []);
+  let [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, analyticsMeta] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly', 'onboarding_device', 'engagement', 'analytics_meta'].map(get));
+  const meta = {};
+  analyticsMeta.forEach(r => { if (r.key) meta[r.key] = r.value; });
+  let journeys = null, analyticsLive = false, ytTotals = null;
+  if (api) {
+    const L = api.roblox_live;
+    if (L && L.utc) players.push({ utc: L.utc, playing: strOrBlank(L.playing), visits: strOrBlank(L.visits), favorites: strOrBlank(L.favorites), upVotes: strOrBlank(L.upVotes), downVotes: strOrBlank(L.downVotes), likePct: strOrBlank(L.likePct) });
+    const A = api.analytics || {};
+    if (A.status === 'live') {
+      analyticsLive = true;
+      onboarding = (A.onboarding || []).map(r => ({ step: String(r.step), name: r.name, players: String(r.players) }));
+      onboardingDevice = (A.onboarding_device || []).map(r => ({ device: r.device, step: String(r.step), name: r.name, players: String(r.players) }));
+      engagement = (A.engagement || []).map(r => ({ date: r.date, dau: strOrBlank(r.dau), qualified: strOrBlank(r.qualified), avg_session_min: strOrBlank(r.avg_session_min) }));
+      customEvents = (A.custom_events || []).map(r => ({ event: r.event, count: strOrBlank(r.count), players: strOrBlank(r.players), detail: r.detail || '' }));
+      meta.as_of_utc = A.as_of_utc; meta.qualified_total = strOrBlank(A.qualified_total); meta.qualified_target = strOrBlank(A.qualified_target || 100);
+      meta.qualified_window = strOrBlank(A.qualified_window); meta.qualified_window_from_day = A.qualified_window_from_day;
+      journeys = A.journeys || null;
+    } else if (A.status === 'error') {
+      journeys = A.journeys || null;
+      if (start) { onboarding = []; onboardingDevice = []; customEvents = []; }
+    } else if (A.status === 'missing_key') {
+      journeys = { status: 'missing_key', message: 'The Roblox Analytics key is not set on the dashboard API yet, so the funnel shows the last published snapshot.' };
+    }
+    const Y = api.youtube;
+    if (Y && Y.videos) {
+      Y.videos.forEach(v => youtube.push({ utc: v.utc, video_id: v.video_id, title: v.title, audience: v.audience || '', views: String(v.views), likes: strOrBlank(v.likes), subscribers: '', published_utc: v.published_utc }));
+      ytTotals = { views: Y.total_views, likes: Y.total_likes, n: Y.videos.length };
+    }
+  }
   daily.sort((a, b) => a.date < b.date ? -1 : 1);
   youtube.sort((a, b) => a.utc < b.utc ? -1 : 1);
   onboarding.sort((a, b) => (+a.step) - (+b.step));
   cashHourly.sort((a, b) => (+a.ord) - (+b.ord));
   engagement.sort((a, b) => a.date < b.date ? -1 : 1);
-  const meta = {};
-  analyticsMeta.forEach(r => { if (r.key) meta[r.key] = r.value; });
-  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta };
+  players.sort((a, b) => a.utc < b.utc ? -1 : 1);
+  const allPlayers = players;
+  if (start) {
+    const iso = start.toISOString(), day = iso.slice(0, 10);
+    const p2 = players.filter(r => r.utc >= iso); players = p2.length ? p2 : players.slice(-1);
+    youtube = youtube.filter(r => r.utc >= iso);
+    engagement = engagement.filter(r => r.date >= day);
+    if (!analyticsLive) { onboarding = []; onboardingDevice = []; customEvents = []; }
+    funnel = [];
+  }
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta, journeys, ytTotals, api, allPlayers, analyticsLive, start };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
+  D.kpi.maxOnline = (() => { const xs = allPlayers.map(r => num(r.playing)).filter(v => v != null); return xs.length ? d3.max(xs) : null; })();
+  document.getElementById('onboard-empty').textContent = start ? 'No new players have joined in this window yet. Pick an earlier start time to see more.' : 'No onboarding analytics yet.';
   render();
-  const last = players.length ? new Date(players[players.length - 1].utc) : null;
-  const ylast = youtube.length ? new Date(youtube[youtube.length - 1].utc) : null;
-  let stamp = last ? 'Players data from ' + ftime(last) : 'No player data yet';
-  if (ylast) stamp += ' · YouTube from ' + ftime(ylast);
-  document.getElementById('stamp').textContent = stamp;
+  LAST_LOAD = Date.now();
+  const parts = [];
+  if (api) {
+    parts.push('Updated ' + ltime(new Date(api.generated_utc)));
+    parts.push('Roblox ' + (api.roblox_live && api.roblox_live.utc ? 'live' : 'unavailable'));
+    parts.push('analytics ' + (analyticsLive ? 'live' : (api.analytics && api.analytics.status === 'missing_key' ? 'snapshot (key not set)' : 'unavailable')));
+    parts.push('YouTube ' + (api.youtube && api.youtube.status === 'live' ? 'live' : 'unavailable'));
+    if (api.cache && api.cache.hit) parts.push('cached ' + api.cache.age_s + 's ago');
+    const AE = (api.analytics && api.analytics.errors) || [];
+    if (AE.some(e => /rate limit/.test(e)) && !RETRY_T) {
+      const wait = ((api.analytics.rate_limit && api.analytics.rate_limit.resets_in_s) || 30) + 3;
+      parts.push('Roblox rate limit, retrying in ' + wait + 's');
+      RETRY_T = setTimeout(() => { RETRY_T = null; load(false); }, wait * 1000);
+    }
+  } else {
+    const last = allPlayers.length ? new Date(allPlayers[allPlayers.length - 1].utc) : null;
+    parts.push(last ? 'Snapshot from ' + ltime(last) : 'No player data yet');
+    parts.push('live API unavailable');
+  }
+  document.getElementById('stamp').textContent = parts.join(' · ');
+  const live = document.getElementById('win-live');
+  live.replaceChildren();
+  const dot = document.createElement('i'); dot.className = 'live-dot' + (api ? '' : ' off');
+  live.append(dot, document.createTextNode(api ? 'Live · auto-refreshes every 5 min' : 'Snapshot only'));
+  LOADING = false;
 }
 
 function kpi(players, daily, ads) {
@@ -465,6 +615,7 @@ function render() {
   renderYoutube();
   renderOnboarding();
   renderEngagement();
+  renderJourneys();
   renderDevices();
   renderEconomy();
 }
@@ -475,7 +626,10 @@ function paintUsd(el, value) {
 }
 function renderOverviewExtras() {
   const k = D.kpi;
-  document.getElementById('k-likes-favs').textContent = (k.upVotes == null && k.favorites == null) ? '—' : fmt.n(k.upVotes) + ' · ' + fmt.n(k.favorites);
+  const lastP = (D.allPlayers || []).slice(-1)[0] || {};
+  document.getElementById('k-likes-favs').textContent = (k.upVotes == null && k.favorites == null) ? '—' : fmt.n(k.upVotes) + ' · ' + fmt.n(num(lastP.downVotes)) + ' · ' + fmt.n(k.favorites);
+  document.getElementById('sub-likes-favs').textContent = 'Likes · dislikes · favorites';
+  document.getElementById('sub-playing').textContent = D.api && D.api.roblox_live && D.api.roblox_live.utc ? 'Live from Roblox, ' + ltime(new Date(D.api.roblox_live.utc)) : 'Last snapshot';
   const join = (D.onboarding || []).find(r => (r.name || '').toLowerCase() === 'join');
   const joined = join ? num(join.players) : null;
   document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver != null ? k.playersEver : joined);
@@ -487,11 +641,11 @@ function analyticsStamp(withYear) {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(+d)) return '';
-  const time = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s+/g, ' ');
-  const monthDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' }).format(d);
-  if (!withYear) return time + ' PT, ' + monthDay;
-  const year = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric' }).format(d);
-  return time + ' PT, ' + monthDay + ', ' + year;
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s+/g, ' ');
+  const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(d);
+  if (!withYear) return time + ' ' + tzName + ', ' + monthDay;
+  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric' }).format(d);
+  return time + ' ' + tzName + ', ' + monthDay + ', ' + year;
 }
 function latestEngagement(rows) {
   for (let i = (rows || []).length - 1; i >= 0; i--) {
@@ -504,8 +658,8 @@ function renderEngagement() {
   const day = latest && latest.date && pday(latest.date) ? fday(pday(latest.date)) : '';
   document.getElementById('k-dau-live').textContent = latest ? fmt.n(num(latest.dau)) : '—';
   document.getElementById('k-session').textContent = latest ? fmt.min(num(latest.avg_session_min)) : '—';
-  document.getElementById('sub-dau-live').textContent = day ? day + ' · latest reported day' : 'Latest reported day';
-  document.getElementById('sub-session').textContent = day ? day + ' · latest reported day' : 'Latest reported day';
+  document.getElementById('sub-dau-live').textContent = day ? day + ' · latest reported day (daily metric)' : (D.start ? 'No full day reported in this window yet (daily metric)' : 'Latest reported day');
+  document.getElementById('sub-session').textContent = day ? day + ' · latest reported day (daily metric)' : (D.start ? 'No full day reported in this window yet (daily metric)' : 'Latest reported day');
   if (D.kpi && D.kpi.dau == null && latest && num(latest.dau) != null) {
     const el = document.querySelector('#overview [data-k="dau"]');
     if (el) el.textContent = fmt.n(num(latest.dau));
@@ -681,11 +835,11 @@ function renderYoutube() {
   rows.forEach(r => latest.set(r.video_id, r));
   const cards = document.getElementById('yt-cards');
   cards.replaceChildren();
-  const ordered = [...latest.values()].sort((a, b) => (a.audience === 'kids' ? 0 : 1) - (b.audience === 'kids' ? 0 : 1));
+  const ordered = [...latest.values()].sort((a, b) => (num(b.views) || 0) - (num(a.views) || 0));
   ordered.forEach(r => {
     const card = document.createElement('div'); card.className = 'card';
     const lab = document.createElement('div'); lab.className = 'lab';
-    lab.textContent = r.audience === 'kids' ? 'Made for kids' : 'Not made for kids';
+    lab.textContent = r.audience === 'kids' ? 'Made for kids' : (r.audience === 'not_kids' ? 'Not made for kids' : 'Short');
     const h = document.createElement('h2'); h.textContent = r.title || r.video_id;
     const big = document.createElement('div'); big.className = 'big'; big.textContent = fmt.n(num(r.views));
     const sub = document.createElement('div'); sub.className = 'sub';
@@ -712,10 +866,10 @@ function renderYoutube() {
   const labelById = {}, ids = [];
   rows.forEach(r => {
     if (labelById[r.video_id]) return;
-    labelById[r.video_id] = r.audience === 'kids' ? 'Made for kids' : 'Not made for kids';
+    labelById[r.video_id] = (r.title || r.video_id).replace(/#\S+/g, '').trim().slice(0, 32);
     ids.push(r.video_id);
   });
-  ids.sort((a, b) => (labelById[a] === 'Made for kids' ? 0 : 1) - (labelById[b] === 'Made for kids' ? 0 : 1));
+  
   const legend = document.getElementById('yt-legend');
   legend.replaceChildren();
   ids.forEach((id, i) => {
@@ -725,6 +879,10 @@ function renderYoutube() {
     legend.appendChild(span);
   });
   document.getElementById('yt-empty').hidden = rows.length > 0;
+  const T = D.ytTotals;
+  document.getElementById('yt-total-views').textContent = T ? fmt.n(T.views) : '—';
+  document.getElementById('yt-total-likes').textContent = T ? fmt.n(T.likes) : '—';
+  document.getElementById('yt-total-sub').textContent = T ? T.n + ' videos · live from the channel feed' : 'Needs the live API';
   const byTime = new Map();
   rows.forEach(r => {
     const o = byTime.get(r.utc) || { utc: r.utc };
@@ -734,6 +892,24 @@ function renderYoutube() {
   chart('ch-yt', [...byTime.values()], { label: 'YouTube views', x: d => new Date(d.utc), series: ids.map(id => ({ key: id, label: labelById[id], type: 'line' })), fmt: fmt.n, xfmt: ftime });
 }
 
+
+const JOURNEY_PLAN = ['First action: Trampoline, Reached Level 1, Opened Shop, Opened Daily', 'Steal prompt: Steal Prompt Shown', 'First egg: First Egg Picked Up', 'Egg placed: First Egg Placed', 'First hatch: First Hatch', 'Progress / Robux: Level 2 Unlocked, Purchase Prompt, Robux Purchase'];
+function renderJourneys() {
+  const J = D.journeys, st = document.getElementById('journey-status'), el = document.getElementById('journey-rows');
+  el.replaceChildren();
+  if (!J) { st.textContent = D.api ? 'Journeys status unavailable.' : 'Journeys need the live dashboard API.'; return; }
+  if (J.status === 'live') {
+    const first = J.stages.length ? J.stages[0].users : 0;
+    st.textContent = 'Live · ' + fmt.n(J.total_users) + ' players entered · ' + fmt.n(J.completion_users) + ' reached the final stage' + (D.start ? ' (in this window)' : '') + '. Each bar is the share of players who entered stage 1.';
+    hbars(el, J.stages.map(s => ({ name: s.stage, players: s.users })), first, false);
+    return;
+  }
+  st.textContent = J.status === 'waiting' ? 'Ready — waiting for FirstSession in Creator Hub. The stages fill in here automatically once Roblox reports them.' : (J.message || 'No Journey data yet.');
+  const ol = document.createElement('ol'); ol.className = 'jstages';
+  JOURNEY_PLAN.forEach(t => { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); });
+  el.appendChild(ol);
+}
+
 const tabs = [...document.querySelectorAll('[data-tab]')];
 const show = id => { if (!tabs.some(b => b.dataset.tab === id)) id = 'overview';
   tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === id)));
@@ -741,9 +917,16 @@ const show = id => { if (!tabs.some(b => b.dataset.tab === id)) id = 'overview';
 tabs.forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.tab); show(b.dataset.tab); }));
 show(location.hash.slice(1));
 const btn = document.getElementById('refresh');
-btn.addEventListener('click', async () => { btn.disabled = true; btn.textContent = 'Refreshing…'; await load(); btn.disabled = false; btn.textContent = 'Refresh data'; });
-load();
-setInterval(load, 5 * 60 * 1000);
+btn.addEventListener('click', async () => { btn.disabled = true; btn.textContent = 'Refreshing…'; try { await load(true); } finally { btn.disabled = false; btn.textContent = 'Refresh now'; } });
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => setWindow({ preset: b.dataset.preset })));
+const slider = document.getElementById('win-slider'), startInput = document.getElementById('win-start');
+slider.addEventListener('input', () => { const d = new Date(+slider.value); startInput.value = toLocalInput(d); document.getElementById('win-label').textContent = 'Since ' + ldate(d); });
+slider.addEventListener('change', () => { const v = +slider.value; setWindow(v <= +slider.min ? { preset: 'all' } : { preset: 'custom', start: new Date(v).toISOString() }); });
+startInput.addEventListener('change', () => { if (!startInput.value) return setWindow({ preset: 'all' }); const d = new Date(startInput.value); if (!isNaN(+d)) setWindow({ preset: 'custom', start: d.toISOString() }); });
+paintWindow();
+load(false);
+setInterval(() => { if (!document.hidden) { paintWindow(); load(false); } }, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - LAST_LOAD > 5 * 60 * 1000) { paintWindow(); load(false); } });
 </script>
 <!-- Global Chat calls CHAT_API_BASE at the top of chat-ui.js -->
 <script type="module" src="chat-ui.js"></script>
