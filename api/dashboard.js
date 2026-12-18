@@ -305,6 +305,50 @@ async function collectAnalytics(since, until, force, isNow) {
     note('engagement', r); engagement = r.value.rows; qualifiedTotal = r.value.qualified_total;
   } catch (e) { errors.push('engagement: ' + e.message); }
 
+  // 3b) Players tab daily rows + gross Robux spent (Roblox only reports full days; cached 30 min).
+  // daily.csv is no longer filled in, so these come straight from the Analytics Query API.
+  // New players = DailyActiveUsers broken down by IsNewUser ("New").
+  // Retention uses the forward cohort metrics (cohort day = the day shown).
+  // Robux spent = ItemMonetizationRevenue, which Roblox labels "Robux Spent (Realtime)": gross Robux players spent.
+  let playersDaily = null, robuxSpent = null;
+  const byBreakdownDay = (resp, dim, want) => {
+    const out = {};
+    for (const v of (resp && resp.values) || []) {
+      const b = (v.breakdowns || []).find(x => x && x.dimension === dim);
+      if (!b || String(b.value) !== want) continue;
+      for (const p of v.dataPoints || []) out[String(p.time).slice(0, 10)] = p.value;
+    }
+    return out;
+  };
+  try {
+    const r = await cached('players-daily', 30 * 60000, false, async () => {
+      const [dau, nu, d1, d7, pt] = await Promise.all([
+        aq({ metric: 'DailyActiveUsers', granularity: 'OneDay', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+        aq({ metric: 'DailyActiveUsers', granularity: 'OneDay', startTime: LAUNCH, endTime: end, breakdown: ['IsNewUser'] }, 'metrics', 8),
+        aq({ metric: 'ForwardD1Retention', granularity: 'OneDay', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+        aq({ metric: 'ForwardD7Retention', granularity: 'OneDay', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+        aq({ metric: 'AveragePlayTimeMinutesPerDAU', granularity: 'OneDay', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+      ]);
+      const D = seriesByDay(dau), N = byBreakdownDay(nu, 'IsNewUser', 'New'), R1 = seriesByDay(d1), R7 = seriesByDay(d7), P = seriesByDay(pt);
+      const days = [...new Set([...Object.keys(D), ...Object.keys(N), ...Object.keys(R1), ...Object.keys(R7), ...Object.keys(P)])].sort();
+      const r3 = v => v == null ? null : Math.round(v * 1000) / 1000;
+      return days.map(d => ({ date: d, dau: D[d] ?? null, new_users: N[d] ?? null, d1_retention: r3(R1[d]), d7_retention: r3(R7[d]), avg_playtime_min: P[d] == null ? null : Math.round(P[d] * 10) / 10 }));
+    });
+    note('players_daily', r); playersDaily = r.value;
+  } catch (e) { errors.push('players daily: ' + e.message); }
+  try {
+    const r = await cached('robux-spent', 30 * 60000, false, async () => {
+      const [tot, day, pay] = await Promise.all([
+        aq({ metric: 'ItemMonetizationRevenue', granularity: 'None', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+        aq({ metric: 'ItemMonetizationRevenue', granularity: 'OneDay', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+        aq({ metric: 'PayingUsers', granularity: 'None', startTime: LAUNCH, endTime: end }, 'metrics', 8),
+      ]);
+      const byDay = seriesByDay(day);
+      return { total: total(tot) ?? 0, by_day: byDay, paying_users: total(pay), source: 'Roblox Analytics ItemMonetizationRevenue (Robux Spent, realtime)' };
+    });
+    note('robux_spent', r); robuxSpent = { ...r.value, stale: r.stale };
+  } catch (e) { errors.push('robux spent: ' + e.message); }
+
   // 4) Custom events in the window (names every 30 min; counts per event every 3 min, low priority).
   let customEvents = [];
   try {
@@ -345,6 +389,8 @@ async function collectAnalytics(since, until, force, isNow) {
     as_of_utc: end,
     window_start_utc: start,
     onboarding, onboarding_device: onboardingDevice, engagement,
+    players_daily: playersDaily,
+    robux_spent: robuxSpent,
     creative,
     qualified_total: qualifiedTotal,
     qualified_target: QUALIFIED_TARGET,

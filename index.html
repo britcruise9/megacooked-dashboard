@@ -111,6 +111,8 @@ a{color:var(--c0)}
 .bench{display:block;margin-top:4px;font-size:12px;line-height:1.35}
 #tb-creative .best{color:var(--ok);font-weight:600}
 #tb-creative .low{color:var(--bad);font-weight:600}
+/* Overview now has eight cards: Robux Spent In-Game sits beside Net position. */
+@media (min-width:1200px){#overview .figs{grid-template-columns:repeat(7,minmax(0,1fr)) minmax(7.6rem,0.8fr)}}
 </style>
 </head>
 <body>
@@ -163,6 +165,7 @@ a{color:var(--c0)}
     <div class="card" title="Players ever counts each person once. Visits count every session."><div class="lab">Players ever</div><div class="big" id="k-players-ever">—</div><div class="sub" id="sub-players-ever">No daily data yet · unique players</div></div>
     <div class="card"><div class="lab">Most online at once</div><div class="big" data-k="maxOnline" data-f="n">—</div><div class="sub">Highest collected snapshot</div></div>
     <div class="card"><div class="lab">Likes and favorites</div><div class="big" id="k-likes-favs">—</div><div class="sub" id="sub-likes-favs">Likes · favorites</div></div>
+    <div class="card" title="Gross Robux players spent in the game on passes, products and other purchases, before Roblox's cut."><div class="lab">Robux Spent In-Game</div><div class="big" id="k-robux-spent">—</div><div class="sub" id="sub-robux-spent">Gross player spend · all time</div></div>
     <div class="card netcard"><div class="lab">Net position</div><div class="big" data-k="net" data-f="usd" data-signed="1">—</div><div class="sub" id="sub-net">Earnings minus ad spend</div></div>
   </div>
   <div class="grid2">
@@ -174,10 +177,10 @@ a{color:var(--c0)}
 
 <section id="players" class="pane" hidden>
   <div class="figs">
-    <div class="card"><div class="lab">New players</div><div class="big" data-k="newUsers" data-f="n">—</div><div class="sub">Latest full day</div></div>
-    <div class="card"><div class="lab">Come back next day (D1)</div><div class="big" data-k="d1" data-f="pct">—</div><div class="sub">Aim 15–25%</div></div>
-    <div class="card"><div class="lab">Still playing a week later (D7)</div><div class="big" data-k="d7" data-f="pct">—</div><div class="sub">Latest full day</div></div>
-    <div class="card"><div class="lab">Playtime per player</div><div class="big" data-k="playtime" data-f="min">—</div><div class="sub">Average, latest day</div></div>
+    <div class="card"><div class="lab">New players</div><div class="big" data-k="newUsers" data-f="n">—</div><div class="sub" id="sub-new">Latest full day</div></div>
+    <div class="card"><div class="lab">Come back next day (D1)</div><div class="big" data-k="d1" data-f="pct">—</div><div class="sub" id="sub-d1">Aim 15–25%</div></div>
+    <div class="card"><div class="lab">Still playing a week later (D7)</div><div class="big" data-k="d7" data-f="pct">—</div><div class="sub" id="sub-d7">Latest full day</div></div>
+    <div class="card"><div class="lab">Playtime per player</div><div class="big" data-k="playtime" data-f="min">—</div><div class="sub" id="sub-playtime">Average, latest day</div></div>
     <div class="card"><div class="lab">Like rating</div><div class="big" data-k="likeRate" data-f="pct">—</div><div class="sub">Thumbs up share</div></div>
   </div>
   <div class="grid2">
@@ -437,7 +440,8 @@ async function load(force) {
   let [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, analyticsMeta] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly', 'onboarding_device', 'engagement', 'analytics_meta'].map(get));
   const meta = {};
   analyticsMeta.forEach(r => { if (r.key) meta[r.key] = r.value; });
-  let journeys = null, analyticsLive = false, ytTotals = null, creative = null;
+  let journeys = null, analyticsLive = false, ytTotals = null, creative = null, robuxSpent = null;
+  if (api && api.analytics && api.analytics.robux_spent) robuxSpent = api.analytics.robux_spent;
   if (api) {
     creative = (api.analytics && api.analytics.creative) || null;
     const L = api.roblox_live;
@@ -448,6 +452,7 @@ async function load(force) {
       onboarding = (A.onboarding || []).map(r => ({ step: String(r.step), name: r.name, players: String(r.players) }));
       onboardingDevice = (A.onboarding_device || []).map(r => ({ device: r.device, step: String(r.step), name: r.name, players: String(r.players) }));
       engagement = (A.engagement || []).map(r => ({ date: r.date, dau: strOrBlank(r.dau), qualified: strOrBlank(r.qualified), avg_session_min: strOrBlank(r.avg_session_min) }));
+      if (Array.isArray(A.players_daily) && A.players_daily.length) daily = A.players_daily.map(r => ({ ...(daily.find(x => x.date === r.date) || {}), date: r.date, dau: strOrBlank(r.dau), new_users: strOrBlank(r.new_users), d1_retention: strOrBlank(r.d1_retention), d7_retention: strOrBlank(r.d7_retention), avg_playtime_min: strOrBlank(r.avg_playtime_min) }));
       customEvents = (A.custom_events || []).map(r => ({ event: r.event, count: strOrBlank(r.count), players: strOrBlank(r.players), detail: r.detail || '' }));
       meta.as_of_utc = A.as_of_utc; meta.qualified_total = strOrBlank(A.qualified_total); meta.qualified_target = strOrBlank(A.qualified_target || 100);
       meta.qualified_window = strOrBlank(A.qualified_window); meta.qualified_window_from_day = A.qualified_window_from_day;
@@ -479,7 +484,7 @@ async function load(force) {
     if (!analyticsLive) { onboarding = []; onboardingDevice = []; customEvents = []; }
     funnel = [];
   }
-  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta, journeys, ytTotals, api, allPlayers, analyticsLive, start, creative };
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta, journeys, ytTotals, api, allPlayers, analyticsLive, start, creative, robuxSpent };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   D.kpi.maxOnline = (() => { const xs = allPlayers.map(r => num(r.playing)).filter(v => v != null); return xs.length ? d3.max(xs) : null; })();
@@ -634,6 +639,8 @@ function render() {
   renderOnboarding();
   renderCreative();
   renderEngagement();
+  renderPlayersDaily();
+  renderRobuxSpent();
   renderJourneys();
   renderDevices();
   renderEconomy();
@@ -654,6 +661,36 @@ function renderOverviewExtras() {
   document.getElementById('k-players-ever').textContent = fmt.n(k.playersEver != null ? k.playersEver : joined);
   const stamp = analyticsStamp(false);
   document.getElementById('sub-players-ever').textContent = (k.playersEver != null ? 'Sum of new players by day' : (joined != null ? (stamp ? 'Joined · analytics ' + stamp : 'Joined · onboarding analytics') : 'No daily data yet')) + ' · unique players';
+}
+function dayLabel(d) { return d && pday(d) ? fday(pday(d)) : ''; }
+function renderPlayersDaily() {
+  const rows = (D.daily || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
+  const latestWith = key => { for (let i = rows.length - 1; i >= 0; i--) if (num(rows[i][key]) != null) return rows[i]; return null; };
+  const setSub = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  const nu = latestWith('new_users');
+  if (nu) setSub('sub-new', dayLabel(nu.date) + ' · latest full day');
+  const d1 = latestWith('d1_retention');
+  document.querySelector('#players [data-k="d1"]').textContent = d1 ? fmt.pct(num(d1.d1_retention)) : '—';
+  setSub('sub-d1', d1 ? 'New players from ' + dayLabel(d1.date) + ' who came back the next day · aim 15–25%' : 'Aim 15–25%');
+  const d7 = latestWith('d7_retention');
+  document.querySelector('#players [data-k="d7"]').textContent = d7 ? fmt.pct(num(d7.d7_retention)) : '—';
+  setSub('sub-d7', d7 ? 'New players from ' + dayLabel(d7.date) + ' who came back a week later' : 'Not reported yet · Roblox needs a full week after a cohort’s first day');
+  const pt = latestWith('avg_playtime_min');
+  document.querySelector('#players [data-k="playtime"]').textContent = pt ? fmt.min(num(pt.avg_playtime_min)) : '—';
+  if (pt) setSub('sub-playtime', 'Average per daily player · ' + dayLabel(pt.date));
+  const nuEl = document.querySelector('#players [data-k="newUsers"]');
+  if (nu) nuEl.textContent = fmt.n(num(nu.new_users));
+}
+function renderRobuxSpent() {
+  const el = document.getElementById('k-robux-spent'), sub = document.getElementById('sub-robux-spent');
+  const rs = D.robuxSpent;
+  if (!rs || num(rs.total) == null) { el.textContent = '—'; sub.textContent = 'Gross player spend · Roblox analytics unavailable'; return; }
+  el.textContent = fmt.n(num(rs.total)) + ' R$';
+  const days = Object.keys(rs.by_day || {}).filter(d => num(rs.by_day[d]) > 0).sort();
+  const parts = ['Gross player spend · all time'];
+  if (num(rs.paying_users) != null) parts.push(fmt.n(num(rs.paying_users)) + ' paying player' + (num(rs.paying_users) === 1 ? '' : 's'));
+  if (days.length) parts.push('last purchase day ' + dayLabel(days[days.length - 1]));
+  sub.textContent = parts.join(' · ');
 }
 function analyticsStamp(withYear) {
   const iso = D.meta && D.meta.as_of_utc;
