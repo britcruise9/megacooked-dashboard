@@ -113,6 +113,29 @@ a{color:var(--c0)}
 #tb-creative .low{color:var(--bad);font-weight:600}
 /* Overview now has eight cards: Robux Spent In-Game sits beside Net position. */
 @media (min-width:1200px){#overview .figs{grid-template-columns:repeat(7,minmax(0,1fr)) minmax(7.6rem,0.8fr)}}
+.store-strip{display:grid;grid-template-columns:minmax(120px,160px) repeat(5,minmax(0,1fr));gap:10px;margin-top:10px}
+.store-tile{display:flex;flex-direction:column;gap:6px;min-width:0}
+.store-tile img,.ad-thumb img,.ab-preview img{display:block;width:100%;height:auto;border-radius:8px;background:var(--bg);border:1px solid var(--line);object-fit:cover}
+.store-tile.icon img{aspect-ratio:1/1}
+.store-tile.wide img,.ad-thumb img,.ab-preview img{aspect-ratio:16/9}
+.store-meta{font-size:12px;color:var(--muted);line-height:1.35}
+.store-meta b{display:block;color:var(--fg);font-weight:600}
+.thumb-ph{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;border:1px dashed var(--line);border-radius:8px;background:var(--bg);color:var(--muted);font-size:11px;line-height:1.3;min-height:64px}
+.store-tile.icon .thumb-ph{aspect-ratio:1/1}
+.store-tile.wide .thumb-ph,.ad-thumb .thumb-ph,.ab-preview .thumb-ph{aspect-ratio:16/9}
+.ad-thumb{width:112px}
+.ad-thumb .thumb-ph{min-height:48px;padding:6px}
+#tb-creative td.preview,#tb-creative th.preview{text-align:left;width:124px}
+#tb-creative tr.winner-row{background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.winner-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--ok);color:#fff;font-size:11px;font-weight:700;letter-spacing:.03em;vertical-align:1px}
+.runner-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:600}
+.ab-layout{display:grid;grid-template-columns:minmax(180px,280px) minmax(0,1fr);gap:14px;align-items:start;margin-top:8px}
+.ab-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;margin:0 0 10px}
+.ab-stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.ab-stat .lab{margin:0}
+.ab-stat .big{font-size:22px;margin:4px 0 0}
+@media (max-width:900px){.store-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.store-tile.icon{grid-column:1/-1;max-width:180px}}
+@media (max-width:760px){.ab-layout{grid-template-columns:1fr}.ad-thumb{width:88px}#tb-creative td.preview,#tb-creative th.preview{width:96px}}
 </style>
 </head>
 <body>
@@ -264,19 +287,33 @@ a{color:var(--c0)}
     <div class="card"><div class="lab">Blended CTR</div><div class="big" id="cr-ctr">—</div><div class="sub">Clicks ÷ impressions</div></div>
     <div class="card"><div class="lab">Active ads</div><div class="big" id="cr-active">—</div><div class="sub" id="cr-active-sub">With impressions</div></div>
   </div>
+  <div class="card" id="store-visuals-card">
+    <h2>Store &amp; Icon Visuals</h2>
+    <p class="sub">Live Roblox game icon and store thumbnails, refreshed by the dashboard API so CDN links do not expire.</p>
+    <p class="empty" id="store-visuals-empty">Store images have not arrived yet.</p>
+    <div class="store-strip" id="store-visuals"></div>
+  </div>
   <div class="card">
-    <h2>Per-ad breakdown</h2>
+    <h2>6 Active Ads</h2>
+    <p class="sub" id="cr-campaign">Campaign CMFE Kids Select unlock Dec 15</p>
     <p class="sub" id="cr-asof"></p>
+    <p class="sub" id="cr-winner"></p>
     <p class="empty" id="cr-empty">No sponsored ad results yet.</p>
-    <div class="scroll"><table><thead><tr><th>Ad ID</th><th>Impressions</th><th>Clicks</th><th title="Best is the highest click-through rate. Low is under 0.80% with at least 1,000 impressions.">CTR</th><th>Spend</th><th>Cost/Click</th></tr></thead><tbody id="tb-creative"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="preview">Preview</th><th>Ad ID</th><th>Impressions</th><th>Clicks</th><th title="WINNER is the highest click-through rate. Low is under 0.80% with at least 1,000 impressions.">CTR</th><th>Spend</th><th>Cost/Click</th></tr></thead><tbody id="tb-creative"></tbody></table></div>
   </div>
   <div class="card">
     <h2>Thumbnail A/B testing</h2>
-    <p class="sub">Impressions by thumbnail asset.</p>
+    <p class="sub">Impressions, qualified plays, and winning segments by thumbnail asset.</p>
     <p class="empty" id="thumb-empty">No active thumbnail A/B test data yet.</p>
-    <div id="thumb-rows"></div>
+    <div class="ab-layout" id="ab-layout" hidden>
+      <div class="ab-preview" id="ab-preview"></div>
+      <div>
+        <div class="ab-stats" id="ab-stats"></div>
+        <div id="thumb-rows"></div>
+      </div>
+    </div>
   </div>
-  <p class="sub">Per-ad plays and image filenames aren't exposed by the analytics key. They show up only in the Ads Manager UI, or with a key that has ad.campaign:read.</p>
+  <p class="sub">Per-ad plays and image filenames aren't exposed by the analytics key. They show up only in the Ads Manager UI, or with a key that has ad.campaign:read. Unmapped ads show a placeholder until that mapping is filled in.</p>
 </section>
 
 <section id="journey" class="pane" hidden>
@@ -440,10 +477,11 @@ async function load(force) {
   let [players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, analyticsMeta] = await Promise.all(['players', 'daily', 'ads', 'funnel', 'youtube', 'ads_manager', 'onboarding', 'cash_economy', 'cash_summary', 'custom_events', 'cash_hourly', 'onboarding_device', 'engagement', 'analytics_meta'].map(get));
   const meta = {};
   analyticsMeta.forEach(r => { if (r.key) meta[r.key] = r.value; });
-  let journeys = null, analyticsLive = false, ytTotals = null, creative = null, robuxSpent = null;
+  let journeys = null, analyticsLive = false, ytTotals = null, creative = null, robuxSpent = null, visuals = null;
   if (api && api.analytics && api.analytics.robux_spent) robuxSpent = api.analytics.robux_spent;
   if (api) {
     creative = (api.analytics && api.analytics.creative) || null;
+    visuals = api.visuals || (creative && creative.visuals) || null;
     const L = api.roblox_live;
     if (L && L.utc) players.push({ utc: L.utc, playing: strOrBlank(L.playing), visits: strOrBlank(L.visits), favorites: strOrBlank(L.favorites), upVotes: strOrBlank(L.upVotes), downVotes: strOrBlank(L.downVotes), likePct: strOrBlank(L.likePct) });
     const A = api.analytics || {};
@@ -484,7 +522,7 @@ async function load(force) {
     if (!analyticsLive) { onboarding = []; onboardingDevice = []; customEvents = []; }
     funnel = [];
   }
-  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta, journeys, ytTotals, api, allPlayers, analyticsLive, start, creative, robuxSpent };
+  D = { players, daily, ads, funnel, youtube, adsManager, onboarding, cashEconomy, cashSummary, customEvents, cashHourly, onboardingDevice, engagement, meta, journeys, ytTotals, api, allPlayers, analyticsLive, start, creative, robuxSpent, visuals };
   D.money = money(daily, ads); D.adsDaily = adsDaily(ads); D.creatives = creatives(ads);
   D.kpi = kpi(players, daily, ads);
   D.kpi.maxOnline = (() => { const xs = allPlayers.map(r => num(r.playing)).filter(v => v != null); return xs.length ? d3.max(xs) : null; })();
@@ -952,11 +990,77 @@ function usd2(v) { return nz(v) ? '—' : '$' + d3.format(',.2f')(v); }
 function pct2(v) { return nz(v) ? '—' : (v * 100).toFixed(2) + '%'; }
 function usdClick(v) { return nz(v) ? '—' : '$' + (v < 1 ? v.toFixed(3) : v.toFixed(2)); }
 function shortAdId(id) { const s = String(id || ''); return s.length > 8 ? s.slice(0, 8) + '…' : (s || '—'); }
+function thumbImg(url, alt, cls) {
+  const wrap = document.createElement('div');
+  if (cls) wrap.className = cls;
+  if (url) {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = alt || '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      wrap.replaceChildren();
+      const ph = document.createElement('div');
+      ph.className = 'thumb-ph';
+      ph.textContent = 'Image unavailable';
+      wrap.appendChild(ph);
+    });
+    wrap.appendChild(img);
+  } else {
+    const ph = document.createElement('div');
+    ph.className = 'thumb-ph';
+    ph.textContent = 'Image unavailable';
+    wrap.appendChild(ph);
+  }
+  return wrap;
+}
+function renderStoreVisuals() {
+  const V = D.visuals || (D.creative && D.creative.visuals) || {};
+  const strip = document.getElementById('store-visuals');
+  const empty = document.getElementById('store-visuals-empty');
+  strip.replaceChildren();
+  const iconUrl = V.icon && V.icon.image_url;
+  const stores = Array.isArray(V.store_thumbnails) ? V.store_thumbnails : [];
+  const hasAny = !!(iconUrl || stores.some(t => t && t.image_url));
+  empty.hidden = hasAny;
+  if (!hasAny) empty.textContent = D.api ? 'Live store images did not arrive this pull.' : 'Needs the live dashboard API.';
+  const iconTile = document.createElement('div');
+  iconTile.className = 'store-tile icon';
+  iconTile.appendChild(thumbImg(iconUrl, 'Game icon'));
+  const iconMeta = document.createElement('div');
+  iconMeta.className = 'store-meta';
+  const iconName = document.createElement('b'); iconName.textContent = 'Game Icon';
+  const iconSize = document.createElement('span'); iconSize.textContent = '512×512';
+  iconMeta.append(iconName, iconSize);
+  iconTile.appendChild(iconMeta);
+  strip.appendChild(iconTile);
+  stores.forEach(t => {
+    const tile = document.createElement('div');
+    tile.className = 'store-tile wide';
+    tile.appendChild(thumbImg(t.image_url, 'Store thumbnail ' + t.order));
+    const meta = document.createElement('div');
+    meta.className = 'store-meta';
+    const name = document.createElement('b');
+    name.textContent = '#' + t.order;
+    const id = document.createElement('span');
+    id.textContent = 'Asset ' + (t.image_id || t.asset_id || '—');
+    meta.append(name, id);
+    tile.appendChild(meta);
+    strip.appendChild(tile);
+  });
+}
 function renderCreative() {
+  renderStoreVisuals();
   const C = D.creative;
   const ads = ((C && C.ads) || []).map(a => ({
     ad_id: String(a.ad_id || ''),
-    label: a.label || '',
+    label: a.label || a.name || '',
+    name: a.name || '',
+    assetId: a.assetId || a.asset_id || '',
+    imageUrl: a.imageUrl || a.image_url || '',
+    mapped: !!a.mapped,
+    note: a.note || '',
     impressions: Number(a.impressions) || 0,
     clicks: Number(a.clicks) || 0,
     spend: Number(a.spend_usd) || 0,
@@ -973,6 +1077,7 @@ function renderCreative() {
   document.getElementById('cr-active').textContent = ads.length ? fmt.n(active) : '—';
   document.getElementById('cr-spend-sub').textContent = C && C.status === 'fallback' ? 'Dec 18, 2:00 AM PT snapshot' : 'Sponsored ads';
   document.getElementById('cr-active-sub').textContent = active === 6 ? 'All 6 known creatives' : 'With impressions';
+  document.getElementById('cr-campaign').textContent = 'Campaign ' + ((C && C.campaign) || 'CMFE Kids Select unlock Dec 15');
   const asof = document.getElementById('cr-asof');
   if (!C) asof.textContent = D.api ? 'Sponsored ad breakdown has not arrived yet.' : 'Needs the live dashboard API.';
   else if (C.status === 'live') asof.textContent = 'Live from Roblox Analytics' + (C.age_s ? ', cached ' + C.age_s + 's ago.' : '.');
@@ -982,13 +1087,25 @@ function renderCreative() {
   empty.hidden = ads.length > 0;
   if (!ads.length) empty.textContent = (C && C.message) || 'No sponsored ad results yet.';
   const rated = ads.filter(a => a.impressions >= 1000);
-  let bestId = '';
-  rated.forEach(a => {
-    const ctr = a.impressions ? a.clicks / a.impressions : 0;
-    const best = rated.find(x => x.ad_id === bestId);
-    const bestCtr = best && best.impressions ? best.clicks / best.impressions : -1;
-    if (!bestId || ctr > bestCtr) bestId = a.ad_id;
+  const ranked = rated.slice().sort((a, b) => {
+    const ac = a.impressions ? a.clicks / a.impressions : 0;
+    const bc = b.impressions ? b.clicks / b.impressions : 0;
+    return bc - ac || b.clicks - a.clicks;
   });
+  const bestId = ranked[0] ? ranked[0].ad_id : '';
+  const runnerId = ranked[1] ? ranked[1].ad_id : '';
+  const winnerNote = document.getElementById('cr-winner');
+  if (bestId) {
+    const win = ads.find(a => a.ad_id === bestId);
+    const run = ads.find(a => a.ad_id === runnerId);
+    const winCtr = win && win.impressions ? win.clicks / win.impressions : null;
+    let text = 'WINNER · ' + shortAdId(bestId) + ' at ' + pct2(winCtr) + ' CTR';
+    if (run) {
+      const runCtr = run.impressions ? run.clicks / run.impressions : null;
+      text += '. Runner-up · ' + shortAdId(runnerId) + ' at ' + pct2(runCtr) + ' CTR';
+    }
+    winnerNote.textContent = text + '.';
+  } else winnerNote.textContent = '';
   const tb = document.getElementById('tb-creative');
   tb.replaceChildren();
   ads.forEach(a => {
@@ -996,9 +1113,33 @@ function renderCreative() {
     const low = a.impressions >= 1000 && ctr != null && ctr < 0.008 && a.ad_id !== bestId;
     const mark = a.ad_id === bestId ? 'Best' : (low ? 'Low' : '');
     const tr = document.createElement('tr');
+    if (a.ad_id === bestId) tr.className = 'winner-row';
+    const preview = document.createElement('td');
+    preview.className = 'preview';
+    if (a.imageUrl) preview.appendChild(thumbImg(a.imageUrl, a.label || a.ad_id, 'ad-thumb'));
+    else {
+      const ph = document.createElement('div');
+      ph.className = 'ad-thumb';
+      const tile = document.createElement('div');
+      tile.className = 'thumb-ph';
+      tile.textContent = a.note || 'Map via Ads Manager or add ad.campaign:read';
+      ph.appendChild(tile);
+      preview.appendChild(ph);
+    }
     const idCell = document.createElement('td');
     idCell.title = a.ad_id;
-    idCell.textContent = shortAdId(a.ad_id) + (a.label ? ' · ' + a.label : '');
+    idCell.append(document.createTextNode(shortAdId(a.ad_id) + (a.label ? ' · ' + a.label : '')));
+    if (a.ad_id === bestId) {
+      const badge = document.createElement('span');
+      badge.className = 'winner-badge';
+      badge.textContent = 'WINNER';
+      idCell.appendChild(badge);
+    } else if (a.ad_id === runnerId) {
+      const badge = document.createElement('span');
+      badge.className = 'runner-badge';
+      badge.textContent = 'Runner-up';
+      idCell.appendChild(badge);
+    }
     const cells = [
       fmt.n(a.impressions) + (impr ? ' · ' + fmt.pct(a.impressions / impr) : ''),
       fmt.n(a.clicks),
@@ -1006,7 +1147,7 @@ function renderCreative() {
       usd2(a.spend),
       a.clicks ? usdClick(a.spend / a.clicks) : '—',
     ];
-    tr.appendChild(idCell);
+    tr.append(preview, idCell);
     cells.forEach((text, i) => {
       const td = document.createElement('td');
       td.textContent = text;
@@ -1016,22 +1157,59 @@ function renderCreative() {
     });
     tb.appendChild(tr);
   });
-  const thumbs = ((C && C.thumbnails) || []).map(t => ({ id: String(t.asset_id || t.id || ''), label: t.label || '', impressions: Number(t.impressions) || 0 })).filter(t => t.id).sort((a, b) => b.impressions - a.impressions);
-  const shown = thumbs.filter(t => t.impressions > 0);
+  const thumbs = ((C && C.thumbnails) || []).map(t => ({
+    id: String(t.asset_id || t.id || ''),
+    label: t.label || '',
+    impressions: Number(t.impressions) || 0,
+    qualified: Number(t.qualified_plays) || 0,
+    segments: Array.isArray(t.winning_segments) ? t.winning_segments : [],
+    image: t.image_url || t.imageUrl || '',
+  })).filter(t => t.id).sort((a, b) => b.impressions - a.impressions);
+  const shown = thumbs.filter(t => t.impressions > 0 || t.image);
   const totalImpr = shown.reduce((s, t) => s + t.impressions, 0);
-  const testing = shown.length >= 2 && totalImpr >= 10;
   const note = document.getElementById('thumb-empty');
+  const layout = document.getElementById('ab-layout');
+  const preview = document.getElementById('ab-preview');
+  const stats = document.getElementById('ab-stats');
   const rows = document.getElementById('thumb-rows');
   rows.replaceChildren();
-  if (!testing) {
+  preview.replaceChildren();
+  stats.replaceChildren();
+  if (!shown.length) {
     note.hidden = false;
-    let msg = 'No active thumbnail A/B test data yet.';
-    if (shown.length === 1) msg += ' One thumbnail so far (' + fmt.n(shown[0].impressions) + ' impressions).';
-    else if (shown.length > 1) msg += ' Only ' + fmt.n(totalImpr) + ' impressions so far.';
-    note.textContent = msg;
+    layout.hidden = true;
+    note.textContent = 'No active thumbnail A/B test data yet.';
     return;
   }
-  note.hidden = true;
+  const lead = shown[0];
+  const testing = shown.filter(t => t.impressions > 0).length >= 2 && totalImpr >= 10;
+  note.hidden = testing || !!lead.image || lead.impressions > 0;
+  if (!note.hidden) note.textContent = 'No active thumbnail A/B test data yet.';
+  else if (!testing && shown.filter(t => t.impressions > 0).length === 1) {
+    note.hidden = false;
+    note.textContent = 'One thumbnail so far (' + fmt.n(lead.impressions) + ' impressions).';
+  } else if (!testing && shown.length > 1) {
+    note.hidden = false;
+    note.textContent = 'Only ' + fmt.n(totalImpr) + ' impressions so far.';
+  }
+  layout.hidden = false;
+  preview.appendChild(thumbImg(lead.image, lead.label || 'Thumbnail A/B test'));
+  const cap = document.createElement('div');
+  cap.className = 'store-meta';
+  const capName = document.createElement('b');
+  capName.textContent = lead.label || 'Personalized Thumbnail';
+  const capId = document.createElement('span');
+  capId.textContent = 'Asset ' + lead.id;
+  cap.append(capName, capId);
+  preview.appendChild(cap);
+  [['Impressions', fmt.n(lead.impressions)], ['Qualified plays', fmt.n(lead.qualified)], ['Winning segments', lead.segments.length ? lead.segments.join(', ') : '—']].forEach(([lab, val]) => {
+    const card = document.createElement('div');
+    card.className = 'ab-stat';
+    const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab;
+    const b = document.createElement('div'); b.className = 'big'; b.textContent = val;
+    card.append(l, b);
+    stats.appendChild(card);
+  });
   shown.forEach(t => {
     const row = document.createElement('div'); row.className = 'frow';
     const name = document.createElement('div');

@@ -23,16 +23,30 @@ const DEVICES = [
   ['Tablet (Android)', [['Platform', 'Tablet'], ['OperatingSystem', 'Android']]],
   ['Tablet (iPad)', [['Platform', 'Tablet'], ['OperatingSystem', 'iOS']]],
 ];
-// Image filenames from Ads Manager, keyed by AdId. The analytics key does not
-// return filenames; fill these in when the mapping is known.
-const AD_LABEL_MAP = {
-  '762e1592-c948-4082-b727-ed52ee848465': '',
-  '18b013c8-60d5-4fa6-bf7d-98cd67c9d177': '',
-  'e3692a97-20b8-4b89-afe7-e1b427ad9d9c': '',
-  '50743a68-22fd-46e1-96ac-132dae183561': '',
-  '9ab7ad3c-2247-4824-b42f-cb987243a29e': '',
-  '47fbcab0-3447-4544-a320-7638ec48227f': '',
+// Sponsored-ad creatives keyed by AdId from analytics-query-api (campaign
+// "CMFE Kids Select unlock Dec 15"). Fill name and assetId when the Ads Manager
+// mapping is known. Leave imageUrl empty so /api/dashboard fetches a fresh
+// thumbnails.roblox.com URL — tr.rbxcdn.com links expire after 180 days.
+// If ROBLOX_ANALYTICS_KEY later gains ad.campaign:read, collectAdsApiCreatives()
+// fills this map automatically from GET /ads-management/v1.
+//   name     — Ads Manager filename or creative display name
+//   assetId  — Roblox image asset ID (Creative.assetId / CampaignAd.creativeAssetId)
+//   imageUrl — optional last-resort URL; live thumbnail fetch is preferred
+const AD_CREATIVES = {
+  '762e1592-c948-4082-b727-ed52ee848465': { name: '', assetId: '', imageUrl: '' },
+  '18b013c8-60d5-4fa6-bf7d-98cd67c9d177': { name: '', assetId: '', imageUrl: '' },
+  'e3692a97-20b8-4b89-afe7-e1b427ad9d9c': { name: '', assetId: '', imageUrl: '' },
+  '50743a68-22fd-46e1-96ac-132dae183561': { name: '', assetId: '', imageUrl: '' },
+  '9ab7ad3c-2247-4824-b42f-cb987243a29e': { name: '', assetId: '', imageUrl: '' },
+  '47fbcab0-3447-4544-a320-7638ec48227f': { name: '', assetId: '', imageUrl: '' },
 };
+const AD_LABEL_MAP = Object.fromEntries(Object.entries(AD_CREATIVES).map(([id, c]) => [id, (c && c.name) || '']));
+const AD_MAP_NOTE = 'Map via Ads Manager or add ad.campaign:read';
+const CAMPAIGN_NAME = 'CMFE Kids Select unlock Dec 15';
+const AB_THUMB_LABELS = { '140267586994809': 'Personalized Thumbnail' };
+const KNOWN_AB_ASSET = '140267586994809';
+const ADS_API = 'https://apis.roblox.com/ads-management/v1';
+const VISUAL_TTL_MS = 8 * 60 * 1000;
 // Cumulative Sponsored Ads totals through Dec 18, 2:00 AM PT (10:00 UTC).
 const CREATIVE_SNAPSHOT_UTC = '2026-12-18T10:00:00Z';
 const CREATIVE_SNAPSHOT = [
@@ -168,14 +182,24 @@ function adLabel(id, apiLabel) {
   return '';
 }
 
+function configuredCreative(adId) {
+  const row = AD_CREATIVES[adId] || {};
+  const name = String(row.name || '');
+  const assetId = String(row.assetId || '');
+  const imageUrl = String(row.imageUrl || '');
+  return { name, assetId, imageUrl, mapped: !!(name || assetId || imageUrl), note: (name || assetId || imageUrl) ? '' : AD_MAP_NOTE };
+}
+
 function snapshotCreative(message) {
   return {
     status: 'fallback',
     source: 'snapshot',
     as_of_utc: CREATIVE_SNAPSHOT_UTC,
     as_of_label: 'Dec 18, 2:00 AM PT',
+    campaign: CAMPAIGN_NAME,
     ads: CREATIVE_SNAPSHOT.map(([ad_id, impressions, clicks, spend_usd]) => ({
       ad_id, label: AD_LABEL_MAP[ad_id] || '', impressions, clicks, spend_usd,
+      ...configuredCreative(ad_id),
     })),
     thumbnails: [],
     message,
@@ -184,23 +208,43 @@ function snapshotCreative(message) {
   };
 }
 
+function stringMetricRows(resp, dimension) {
+  const rows = [];
+  for (const v of (resp && resp.values) || []) {
+    const parts = v.breakdowns || v.breakdownValue || [];
+    const b = parts.find(x => x && x.dimension === dimension) || (parts.length === 1 ? parts[0] : null);
+    if (!b || b.value == null) continue;
+    const pts = v.dataPoints || v.datapoints || [];
+    const last = pts.length ? pts[pts.length - 1] : {};
+    const segs = Array.isArray(last.stringValues) ? last.stringValues.map(String).filter(Boolean) : [];
+    rows.push({
+      key: String(b.value),
+      label: b.displayValue && String(b.displayValue) !== String(b.value) ? String(b.displayValue) : '',
+      segments: segs,
+    });
+  }
+  return rows;
+}
+
 // Four Sponsored Ads queries, cached for 8 minutes. A 429 or any other failure
 // returns the Dec 18 snapshot instead of failing the rest of /api/dashboard.
 async function collectCreative(end, force) {
   const fallback = (message) => snapshotCreative(message);
   try {
     const r = await cached('creative', CREATIVE_TTL_MS, force, async () => {
-      if (Date.now() < RL.resetAt && RL.remaining <= 8) throw new RateLimited();
+      if (Date.now() < RL.resetAt && RL.remaining <= 10) throw new RateLimited();
       const specs = [
         ['SponsoredAdsImpressions', 'AdId'],
         ['SponsoredAdsClicks', 'AdId'],
         ['SponsoredAdsSpendUsd', 'AdId'],
         ['ThumbnailImpressions', 'ThumbnailAsset'],
+        ['ThumbnailQualifiedPlays', 'ThumbnailAsset'],
+        ['ThumbnailWinningSegments', 'ThumbnailAsset'],
       ];
       const got = await Promise.all(specs.map(([metric, dimension]) => aq({
         metric, granularity: 'None', breakdown: [dimension], startTime: LAUNCH, endTime: end,
-      }, 'metrics', 8).then(value => ({ ok: true, value }), error => ({ ok: false, error }))));
-      const [impr, clicks, spend, thumbs] = got;
+      }, 'metrics', 10).then(value => ({ ok: true, value }), error => ({ ok: false, error }))));
+      const [impr, clicks, spend, thumbs, qualified, winning] = got;
       const failed = [impr, clicks, spend].find(x => !x.ok);
       if (failed) throw failed.error;
       const byId = new Map();
@@ -215,11 +259,29 @@ async function collectCreative(end, force) {
       take(metricRows(impr.value, 'AdId'), 'impressions', true);
       take(metricRows(clicks.value, 'AdId'), 'clicks', true);
       take(metricRows(spend.value, 'AdId'), 'spend_usd', false);
-      const ads = [...byId.values()].sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
-      const thumbnails = (thumbs.ok ? metricRows(thumbs.value, 'ThumbnailAsset') : [])
-        .map(t => ({ asset_id: t.key, label: t.label, impressions: Math.round(t.value || 0) }))
-        .sort((a, b) => b.impressions - a.impressions);
-      return { status: 'live', source: 'live', as_of_utc: end, ads, thumbnails, message: '' };
+      const ads = [...byId.values()].sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks)
+        .map(ad => ({ ...ad, ...configuredCreative(ad.ad_id), label: ad.label || configuredCreative(ad.ad_id).name }));
+      const thumbById = new Map();
+      const takeThumb = (rows, field, round) => {
+        for (const row of rows) {
+          const cur = thumbById.get(row.key) || {
+            asset_id: row.key,
+            label: row.label || AB_THUMB_LABELS[row.key] || '',
+            impressions: 0,
+            qualified_plays: 0,
+            winning_segments: [],
+          };
+          cur.label = cur.label || row.label || AB_THUMB_LABELS[row.key] || '';
+          if (field === 'winning_segments') cur.winning_segments = row.segments || [];
+          else cur[field] = round ? Math.round(row.value || 0) : row.value;
+          thumbById.set(row.key, cur);
+        }
+      };
+      takeThumb(thumbs.ok ? metricRows(thumbs.value, 'ThumbnailAsset') : [], 'impressions', true);
+      takeThumb(qualified.ok ? metricRows(qualified.value, 'ThumbnailAsset') : [], 'qualified_plays', true);
+      takeThumb(winning.ok ? stringMetricRows(winning.value, 'ThumbnailAsset') : [], 'winning_segments', false);
+      const thumbnails = [...thumbById.values()].sort((a, b) => b.impressions - a.impressions);
+      return { status: 'live', source: 'live', as_of_utc: end, campaign: CAMPAIGN_NAME, ads, thumbnails, message: '' };
     });
     return { ...r.value, age_s: r.age_s, stale: !!r.stale, status: r.stale && r.value.status === 'live' ? 'stale' : r.value.status, message: r.stale ? (r.error || r.value.message || 'Showing the last live reading.') : r.value.message };
   } catch (e) {
@@ -235,7 +297,7 @@ async function collectAnalytics(since, until, force, isNow) {
     return {
       status: 'missing_key',
       message: 'ROBLOX_ANALYTICS_KEY is not set on the Vercel project yet.',
-      creative: { status: 'missing_key', ads: [], thumbnails: [], message: 'ROBLOX_ANALYTICS_KEY is not set, so live Sponsored Ads metrics are unavailable.' },
+      creative: { status: 'missing_key', campaign: CAMPAIGN_NAME, ads: [], thumbnails: [], message: 'ROBLOX_ANALYTICS_KEY is not set, so live Sponsored Ads metrics are unavailable.' },
     };
   }
   const start = iso(since || LAUNCH), end = iso(until);
@@ -404,6 +466,176 @@ async function collectAnalytics(since, until, force, isNow) {
 
 // ---------- Public Roblox ----------
 async function getJson(url) { const r = await fetchWithTimeout(url, { headers: { 'user-agent': UA, accept: 'application/json' } }); if (!r.ok) throw new Error(url.split('/')[2] + ' HTTP ' + r.status); return r.json(); }
+
+async function getJsonSoft(url, ms = 6000) {
+  try {
+    const r = await fetchWithTimeout(url, { headers: { 'user-agent': UA, accept: 'application/json' } }, ms);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+function completedImageUrl(row) {
+  return row && row.state === 'Completed' && row.imageUrl ? String(row.imageUrl) : '';
+}
+
+function emptyVisuals() {
+  return {
+    status: 'unavailable',
+    icon: { universe_id: UNIVERSE_ID, size: '512x512', image_url: '', state: '' },
+    store_thumbnails: [],
+    fetched_utc: iso(Date.now()),
+  };
+}
+
+// Live game icon + store gallery. Public endpoints, no analytics key.
+// Media order and imageId are preserved; thumbnail URLs come from the thumbnails API
+// so 180-day tr.rbxcdn.com links are refreshed on every dashboard rebuild.
+async function collectStoreVisuals() {
+  const [iconJson, mediaJson, multiJson] = await Promise.all([
+    getJsonSoft('https://thumbnails.roblox.com/v1/games/icons?universeIds=' + UNIVERSE_ID + '&returnPolicy=PlaceHolder&size=512x512&format=Png&isCircular=false'),
+    getJsonSoft('https://games.roblox.com/v2/games/' + UNIVERSE_ID + '/media'),
+    getJsonSoft('https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=' + UNIVERSE_ID + '&countPerUniverse=20&defaults=false&size=768x432&format=Png'),
+  ]);
+  const iconRow = ((iconJson && iconJson.data) || [])[0] || null;
+  const icon = {
+    universe_id: UNIVERSE_ID,
+    size: '512x512',
+    image_url: completedImageUrl(iconRow),
+    state: (iconRow && iconRow.state) || '',
+  };
+  const urlById = {};
+  const thumbs = ((((multiJson && multiJson.data) || [])[0] || {}).thumbnails) || [];
+  for (const t of thumbs) {
+    const url = completedImageUrl(t);
+    if (url) urlById[String(t.targetId)] = url;
+  }
+  const mediaImages = ((mediaJson && mediaJson.data) || []).filter(m => m && m.imageId && (m.assetType === 'Image' || Number(m.assetTypeId) === 1));
+  const orderedIds = mediaImages.length ? mediaImages.map(m => String(m.imageId)) : thumbs.map(t => String(t.targetId));
+  const store_thumbnails = orderedIds.map((imageId, i) => ({
+    order: i + 1,
+    image_id: imageId,
+    asset_id: imageId,
+    image_url: urlById[imageId] || '',
+    size: '768x432',
+  }));
+  const ok = !!(icon.image_url || store_thumbnails.some(t => t.image_url));
+  return { status: ok ? 'live' : 'unavailable', icon, store_thumbnails, fetched_utc: iso(Date.now()) };
+}
+
+async function fetchAssetThumbs(assetIds) {
+  const ids = [...new Set((assetIds || []).map(String).filter(id => /^\d+$/.test(id)))];
+  const out = {};
+  if (!ids.length) return out;
+  const json = await getJsonSoft('https://thumbnails.roblox.com/v1/assets?assetIds=' + ids.join(',') + '&size=768x432&format=Png');
+  for (const row of (json && json.data) || []) {
+    const url = completedImageUrl(row);
+    if (url) out[String(row.targetId)] = url;
+  }
+  return out;
+}
+
+async function adsApiGet(path) {
+  const key = analyticsKey();
+  if (!key) return { ok: false, status: 0, json: null };
+  try {
+    const r = await fetchWithTimeout(ADS_API + path, {
+      headers: { 'x-api-key': key, accept: 'application/json', 'user-agent': UA },
+    }, 6000);
+    let json = null;
+    try { json = await r.json(); } catch { json = null; }
+    return { ok: r.ok, status: r.status, json };
+  } catch { return { ok: false, status: 0, json: null }; }
+}
+
+async function adsApiPages(path) {
+  const rows = [];
+  let token = '';
+  for (let n = 0; n < 8; n++) {
+    const join = path.includes('?') ? '&' : '?';
+    const page = await adsApiGet(path + (token ? join + 'pageToken=' + encodeURIComponent(token) : ''));
+    if (!page.ok || !page.json) return { ok: false, status: page.status, rows };
+    const chunk = page.json.campaigns || page.json.ads || page.json.creatives || [];
+    rows.push(...chunk);
+    token = page.json.nextPageToken || '';
+    if (!token) return { ok: true, status: page.status, rows };
+  }
+  return { ok: true, status: 200, rows };
+}
+
+// Self-heals AdId -> creative mapping when ROBLOX_ANALYTICS_KEY has ad.campaign:read.
+// A 401/403 (scope missing) is ignored so /api/dashboard keeps serving analytics.
+async function collectAdsApiCreatives() {
+  if (!analyticsKey()) return { status: 'missing_key', map: {} };
+  const campaigns = await adsApiPages('/campaigns?targetUniverseIds=' + UNIVERSE_ID + '&maxPageSize=50');
+  if (!campaigns.ok) return { status: campaigns.status === 401 || campaigns.status === 403 ? 'no_scope' : 'unavailable', map: {} };
+  const names = {};
+  const creatives = await adsApiPages('/creatives?universeId=' + UNIVERSE_ID + '&maxPageSize=100');
+  if (creatives.ok) {
+    for (const c of creatives.rows) {
+      if (c && c.assetId) names[String(c.assetId)] = String(c.assetName || c.name || '');
+    }
+  }
+  const map = {};
+  for (const camp of campaigns.rows) {
+    if (!camp || !camp.id) continue;
+    const ads = await adsApiPages('/campaigns/' + encodeURIComponent(camp.id) + '/ads?maxPageSize=50');
+    if (!ads.ok) continue;
+    for (const ad of ads.rows) {
+      if (!ad || !ad.id) continue;
+      const assetId = ad.creativeAssetId ? String(ad.creativeAssetId) : '';
+      map[String(ad.id)] = { name: names[assetId] || '', assetId, imageUrl: '' };
+    }
+  }
+  return { status: Object.keys(map).length ? 'live' : 'empty', map };
+}
+
+function mergeCreative(adId, liveMap) {
+  const cfg = configuredCreative(adId);
+  const live = (liveMap && liveMap[adId]) || {};
+  const name = String(live.name || cfg.name || '');
+  const assetId = String(live.assetId || cfg.assetId || '');
+  const imageUrl = String(live.imageUrl || cfg.imageUrl || '');
+  const mapped = !!(name || assetId || imageUrl);
+  return { name, assetId, imageUrl, mapped, note: mapped ? '' : AD_MAP_NOTE, label: name };
+}
+
+async function enrichCreativeVisuals(creative, liveMap) {
+  const C = creative && typeof creative === 'object' ? { ...creative } : snapshotCreative('');
+  const ads = (C.ads || []).map(ad => {
+    const merged = mergeCreative(ad.ad_id, liveMap);
+    return {
+      ...ad,
+      name: merged.name,
+      assetId: merged.assetId,
+      imageUrl: merged.imageUrl,
+      mapped: merged.mapped,
+      note: merged.note,
+      label: ad.label || merged.name,
+    };
+  });
+  let thumbnails = Array.isArray(C.thumbnails) ? C.thumbnails.map(t => ({ ...t })) : [];
+  if (!thumbnails.length) {
+    thumbnails = [{ asset_id: KNOWN_AB_ASSET, label: AB_THUMB_LABELS[KNOWN_AB_ASSET], impressions: 0, qualified_plays: 0, winning_segments: [], image_url: '' }];
+  }
+  const assetIds = [
+    ...ads.map(a => a.assetId),
+    ...thumbnails.map(t => t.asset_id),
+    KNOWN_AB_ASSET,
+  ];
+  const urls = await fetchAssetThumbs(assetIds);
+  for (const ad of ads) {
+    if (ad.assetId && urls[ad.assetId]) ad.imageUrl = urls[ad.assetId];
+  }
+  thumbnails = thumbnails.map(t => ({
+    ...t,
+    label: t.label || AB_THUMB_LABELS[t.asset_id] || '',
+    image_url: urls[String(t.asset_id)] || t.image_url || '',
+    qualified_plays: Number(t.qualified_plays) || 0,
+    winning_segments: Array.isArray(t.winning_segments) ? t.winning_segments : [],
+  }));
+  return { ...C, campaign: C.campaign || CAMPAIGN_NAME, ads, thumbnails, ad_creatives: AD_CREATIVES };
+}
 async function robloxLive() {
   const [g, v, f] = await Promise.all([
     getJson('https://games.roblox.com/v1/games?universeIds=' + UNIVERSE_ID),
@@ -445,9 +677,43 @@ async function repoCsv() {
   return out;
 }
 
+async function cachedStoreVisuals(force) {
+  try {
+    const r = await cached('store-visuals', VISUAL_TTL_MS, force, collectStoreVisuals);
+    return { ...r.value, age_s: r.age_s, stale: !!r.stale };
+  } catch {
+    return emptyVisuals();
+  }
+}
+
+async function cachedAdsApiCreatives(force) {
+  try {
+    const r = await cached('ads-api-creatives', VISUAL_TTL_MS, force, collectAdsApiCreatives);
+    return r.value;
+  } catch {
+    return { status: 'unavailable', map: {} };
+  }
+}
+
 async function build(since, until, force, isNow) {
   const settle = p => p.then(v => ({ ok: true, v }), e => ({ ok: false, e: e.message || String(e) }));
-  const [an, rl, yt, csv] = await Promise.all([settle(collectAnalytics(since, until, force, isNow)), settle(robloxLive()), settle(youtube()), settle(repoCsv())]);
+  const [an, rl, yt, csv, visuals, adsApi] = await Promise.all([
+    settle(collectAnalytics(since, until, force, isNow)),
+    settle(robloxLive()),
+    settle(youtube()),
+    settle(repoCsv()),
+    settle(cachedStoreVisuals(force)),
+    settle(cachedAdsApiCreatives(force)),
+  ]);
+  const store = visuals.ok ? visuals.v : emptyVisuals();
+  const liveMap = (adsApi.ok && adsApi.v && adsApi.v.map) || {};
+  let analytics = an.ok ? an.v : { status: 'error', message: an.e };
+  try {
+    const creative = await enrichCreativeVisuals(analytics.creative, liveMap);
+    analytics = { ...analytics, creative: { ...creative, visuals: store, ads_api: (adsApi.ok && adsApi.v && adsApi.v.status) || 'unavailable' } };
+  } catch {
+    analytics = { ...analytics, creative: { ...(analytics.creative || snapshotCreative('')), visuals: store } };
+  }
   return {
     ok: true,
     generated_utc: iso(Date.now()),
@@ -463,9 +729,11 @@ async function build(since, until, force, isNow) {
       sponsored_ads: 'all-time totals by ad; a rate limit serves the Dec 18, 2:00 AM PT snapshot and does not fail the rest of this response',
       roblox_live: 'live at request time',
       youtube: 'public channel RSS counts at request time',
+      store_visuals: 'live Roblox icon and store thumbnails, refreshed so 180-day CDN URLs do not expire',
     },
+    visuals: store,
     roblox_live: rl.ok ? rl.v : { error: rl.e },
-    analytics: an.ok ? an.v : { status: 'error', message: an.e },
+    analytics,
     youtube: yt.ok ? yt.v : { status: 'error', message: yt.e },
     csv: csv.ok ? csv.v : {},
   };
