@@ -47,13 +47,16 @@ function installFetch(mode, seen) {
     if (u.includes('analytics-query-api')) {
       seen.push(body || { method: opts.method, url: u });
       const metric = body && body.metric;
-      if (mode === 'rate-limit' || (mode === 'creative-limit' && /^(SponsoredAds|ThumbnailImpressions)/.test(metric || ''))) {
+      if (mode === 'rate-limit' || (mode === 'creative-limit' && /^(SponsoredAds|Thumbnail)/.test(metric || ''))) {
         return http(429, { error: { message: 'Too many requests' } }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '30' });
       }
-      if (mode === 'live' && metric === 'SponsoredAdsImpressions') return http(200, metricBody('AdId', ADS.map(([id, n]) => [id, n])));
-      if (mode === 'live' && metric === 'SponsoredAdsClicks') return http(200, metricBody('AdId', ADS.map(([id, , n]) => [id, n])));
-      if (mode === 'live' && metric === 'SponsoredAdsSpendUsd') return http(200, metricBody('AdId', ADS.map(([id, , , n]) => [id, n])));
-      if (mode === 'live' && metric === 'ThumbnailImpressions') return http(200, metricBody('ThumbnailAsset', [['140267586994809', 7]]));
+      const liveish = mode === 'live' || mode === 'ads-api' || mode === 'thumb-fail';
+      if (liveish && metric === 'SponsoredAdsImpressions') return http(200, metricBody('AdId', ADS.map(([id, n]) => [id, n])));
+      if (liveish && metric === 'SponsoredAdsClicks') return http(200, metricBody('AdId', ADS.map(([id, , n]) => [id, n])));
+      if (liveish && metric === 'SponsoredAdsSpendUsd') return http(200, metricBody('AdId', ADS.map(([id, , , n]) => [id, n])));
+      if (liveish && metric === 'ThumbnailImpressions') return http(200, metricBody('ThumbnailAsset', [['140267586994809', 7]]));
+      if (liveish && metric === 'ThumbnailQualifiedPlays') return http(200, metricBody('ThumbnailAsset', [['140267586994809', 3]]));
+      if (liveish && metric === 'ThumbnailWinningSegments') return http(200, segmentBody('ThumbnailAsset', [['140267586994809', ['TopEngagement', 'HighCTR']]]));
       return http(200, { response: { values: [] } });
     }
     if (u.includes('/v1/games?universeIds=')) {
@@ -63,6 +66,42 @@ function installFetch(mode, seen) {
     if (u.includes('/favorites/count')) return http(200, { favoritesCount: 4 });
     if (u.includes('youtube.com/feeds')) return http(200, '<feed></feed>');
     if (u.includes('raw.githubusercontent.com')) return http(200, '');
+    if (mode === 'thumb-fail' && (u.includes('thumbnails.roblox.com') || u.includes('/media'))) {
+      throw new Error('thumbnail timeout');
+    }
+    if (u.includes('/v1/games/icons')) {
+      return http(200, { data: [{ targetId: 10787409390, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/icon/512/512/Image/Png/noFilter' }] });
+    }
+    if (u.includes('/v2/games/10787409390/media')) {
+      return http(200, { data: [
+        { assetTypeId: 86, assetType: 'GamePreviewVideo', imageId: 78298092428953 },
+        { assetTypeId: 1, assetType: 'Image', imageId: 78298092428953 },
+        { assetTypeId: 1, assetType: 'Image', imageId: 74462888289177 },
+        { assetTypeId: 1, assetType: 'Image', imageId: 125877254766290 },
+        { assetTypeId: 1, assetType: 'Image', imageId: 92672214061521 },
+        { assetTypeId: 1, assetType: 'Image', imageId: 105493150742020 },
+      ] });
+    }
+    if (u.includes('/v1/games/multiget/thumbnails')) {
+      return http(200, { data: [{ universeId: 10787409390, thumbnails: [
+        { targetId: 78298092428953, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/store1/768/432/Image/Png/noFilter' },
+        { targetId: 74462888289177, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/store2/768/432/Image/Png/noFilter' },
+        { targetId: 125877254766290, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/store3/768/432/Image/Png/noFilter' },
+        { targetId: 92672214061521, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/store4/768/432/Image/Png/noFilter' },
+        { targetId: 105493150742020, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/store5/768/432/Image/Png/noFilter' },
+      ] }] });
+    }
+    if (u.includes('/v1/assets')) {
+      return http(200, { data: [{ targetId: 140267586994809, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/ab/768/432/Image/Png/noFilter' }] });
+    }
+    if (u.includes('/ads-management/v1/')) {
+      if (mode === 'ads-api') {
+        if (u.includes('/campaigns?') || u.endsWith('/campaigns')) return http(200, { campaigns: [{ id: 'camp-1', name: 'CMFE Kids Select unlock Dec 15' }] });
+        if (u.includes('/campaigns/camp-1/ads')) return http(200, { ads: [{ id: ADS[0][0], creativeAssetId: '111' }] });
+        if (u.includes('/creatives')) return http(200, { creatives: [{ assetId: '111', assetName: 'Winner still' }] });
+      }
+      return http(403, { error: { message: 'missing ad.campaign:read' } });
+    }
     return http(404, {});
   };
 }
@@ -73,6 +112,17 @@ function metricBody(dimension, rows) {
       values: rows.map(([value, n]) => ({
         breakdowns: [{ dimension, value: String(value), displayValue: String(value) }],
         dataPoints: [{ time: '2026-12-18T10:00:00Z', value: n }],
+      })),
+    },
+  };
+}
+
+function segmentBody(dimension, rows) {
+  return {
+    response: {
+      values: rows.map(([value, segs]) => ({
+        breakdowns: [{ dimension, value: String(value), displayValue: String(value) }],
+        dataPoints: [{ time: '2026-12-18T10:00:00Z', value: 0, stringValues: segs }],
       })),
     },
   };
@@ -109,13 +159,26 @@ test('sponsored ads breakdown is live, cached, and rate-limit safe', async () =>
     assert.equal(creative.thumbnails.length, 1);
     assert.equal(creative.thumbnails[0].asset_id, '140267586994809');
     assert.equal(creative.thumbnails[0].impressions, 7);
-    const creativePosts = liveSeen.filter((body) => body && /^(SponsoredAds|ThumbnailImpressions)/.test(body.metric || ''));
+    assert.equal(creative.thumbnails[0].qualified_plays, 3);
+    assert.deepEqual(creative.thumbnails[0].winning_segments, ['TopEngagement', 'HighCTR']);
+    assert.equal(creative.thumbnails[0].label, 'Personalized Thumbnail');
+    assert.match(creative.thumbnails[0].image_url, /tr\.rbxcdn\.com\/ab/);
+    assert.equal(live.body.visuals.icon.image_url.includes('tr.rbxcdn.com/icon'), true);
+    assert.equal(live.body.visuals.store_thumbnails.length, 5);
+    assert.deepEqual(live.body.visuals.store_thumbnails.map((row) => row.image_id), [
+      '78298092428953', '74462888289177', '125877254766290', '92672214061521', '105493150742020',
+    ]);
+    assert.equal(live.body.visuals.store_thumbnails[0].order, 1);
+    assert.equal(creative.ads[0].mapped, false);
+    assert.match(creative.ads[0].note, /ad\.campaign:read/);
+    const creativePosts = liveSeen.filter((body) => body && /^(SponsoredAds|Thumbnail)/.test(body.metric || ''));
     assert.deepEqual(creativePosts.map((body) => body.metric), [
       'SponsoredAdsImpressions', 'SponsoredAdsClicks', 'SponsoredAdsSpendUsd', 'ThumbnailImpressions',
+      'ThumbnailQualifiedPlays', 'ThumbnailWinningSegments',
     ]);
     for (const body of creativePosts) {
       assert.equal(body.granularity, 'None');
-      assert.deepEqual(body.breakdown, [body.metric === 'ThumbnailImpressions' ? 'ThumbnailAsset' : 'AdId']);
+      assert.deepEqual(body.breakdown, [/^Thumbnail/.test(body.metric) ? 'ThumbnailAsset' : 'AdId']);
     }
     assert.equal(live.body.analytics.onboarding.length, 0);
 
@@ -133,8 +196,8 @@ test('sponsored ads breakdown is live, cached, and rate-limit safe', async () =>
     assert.equal(Math.round(cold.body.analytics.creative.ads.reduce((sum, row) => sum + row.spend_usd, 0) * 100), 10184);
     assert.match(cold.body.analytics.creative.message, /Dec 18, 2:00 AM PT/);
     assert.equal(JSON.stringify(cold.body).includes(KEY), false);
-    const limitedPosts = limited.filter((body) => body && /^(SponsoredAds|ThumbnailImpressions)/.test(body.metric || ''));
-    assert.equal(limitedPosts.length, 4);
+    const limitedPosts = limited.filter((body) => body && /^(SponsoredAds|Thumbnail)/.test(body.metric || ''));
+    assert.equal(limitedPosts.length, 6);
 
     resetDashboardForTests();
     const allLimited = [];
@@ -169,7 +232,8 @@ test('sponsored ads breakdown is live, cached, and rate-limit safe', async () =>
 test('creative source keeps the ad label map and the static snapshot', () => {
   const src = fs.readFileSync(path.join(root, 'api/dashboard.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(src, /const AD_LABEL_MAP = \{/);
+  assert.match(src, /const AD_CREATIVES = \{/);
+  assert.match(src, /const AD_LABEL_MAP = /);
   for (const [id, impressions, clicks, spend] of ADS) {
     assert.match(src, new RegExp(id));
     assert.match(src, new RegExp(String(impressions)));
@@ -180,9 +244,79 @@ test('creative source keeps the ad label map and the static snapshot', () => {
   assert.match(src, /SponsoredAdsClicks/);
   assert.match(src, /SponsoredAdsSpendUsd/);
   assert.match(src, /ThumbnailImpressions/);
+  assert.match(src, /ThumbnailQualifiedPlays/);
+  assert.match(src, /ThumbnailWinningSegments/);
+  assert.match(src, /thumbnails\.roblox\.com\/v1\/games\/icons/);
+  assert.match(src, /games\.roblox\.com\/v2\/games\/.*\/media/);
+  assert.match(src, /multiget\/thumbnails/);
+  assert.match(src, /ad\.campaign:read/);
   assert.match(src, /CREATIVE_TTL_MS = 8 \* 60 \* 1000/);
   assert.doesNotMatch(html, /id="funnel"/);
   assert.match(html, /<section id="money"/);
   assert.match(html, /id="win-slider"/);
   assert.match(html, /Since tutorial/);
+  assert.match(html, /Store &amp; Icon Visuals/);
+  assert.match(html, /6 Active Ads/);
+  assert.match(html, /CMFE Kids Select unlock Dec 15/);
+  assert.match(html, /WINNER/);
+  assert.match(html, /Map via Ads Manager or add ad\.campaign:read/);
+  assert.match(html, /id="store-visuals"/);
+  assert.match(html, /id="ab-preview"/);
+});
+
+test('thumbnail fetch failures do not break /api/dashboard', async () => {
+  const prevKey = process.env.ROBLOX_ANALYTICS_KEY;
+  const prevFetch = globalThis.fetch;
+  try {
+    process.env.ROBLOX_ANALYTICS_KEY = KEY;
+    resetDashboardForTests();
+    installFetch('thumb-fail', []);
+    const res = await getDashboard({ refresh: '1' });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.roblox_live.playing, 12);
+    assert.equal(res.body.analytics.creative.status, 'live');
+    assert.equal(res.body.visuals.status, 'unavailable');
+    assert.equal(res.body.visuals.store_thumbnails.length, 0);
+    assert.equal(JSON.stringify(res.body).includes(KEY), false);
+  } finally {
+    if (prevKey == null) delete process.env.ROBLOX_ANALYTICS_KEY;
+    else process.env.ROBLOX_ANALYTICS_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+    resetDashboardForTests();
+  }
+});
+
+test('ads API mapping fills creative thumbnails when ad.campaign:read is granted', async () => {
+  const prevKey = process.env.ROBLOX_ANALYTICS_KEY;
+  const prevFetch = globalThis.fetch;
+  try {
+    process.env.ROBLOX_ANALYTICS_KEY = KEY;
+    resetDashboardForTests();
+    const seen = [];
+    const prev = globalThis.fetch;
+    installFetch('ads-api', seen);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/v1/assets') && u.includes('111')) {
+        return http(200, { data: [{ targetId: 111, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/ad-winner/768/432/Image/Png/noFilter' }] });
+      }
+      return inner(url, opts);
+    };
+    const res = await getDashboard({ refresh: '1' });
+    assert.equal(res.statusCode, 200);
+    const ad = res.body.analytics.creative.ads.find((row) => row.ad_id === ADS[0][0]);
+    assert.equal(ad.mapped, true);
+    assert.equal(ad.assetId, '111');
+    assert.equal(ad.name, 'Winner still');
+    assert.match(ad.imageUrl, /ad-winner/);
+    assert.equal(res.body.analytics.creative.ads_api, 'live');
+    globalThis.fetch = prev;
+  } finally {
+    if (prevKey == null) delete process.env.ROBLOX_ANALYTICS_KEY;
+    else process.env.ROBLOX_ANALYTICS_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+    resetDashboardForTests();
+  }
 });
